@@ -17,27 +17,29 @@ pub struct Args {
     no_ignore: bool,
     @cli.Command(short: "l", long: "languages", help: "Print supported languages")
     languages: bool,
+    @cli.Command(long: "lang-file", help: "Load language definitions from this JSON file")
+    lang_file: Vec<str>,
     @cli.Command(positional: true, help: "Files or directories to count")
     paths: Vec<str>,
 }
 
-pub fn run(args: Args) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+pub fn run(args: Args) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, LangFileError } {
+    let reg = load_registry(args.lang_file)?
     if args.languages {
-        std.sys.Stdio.write_out(render_languages())?
+        std.sys.Stdio.write_out(render_languages(reg))?
         return 0
     }
     if args.output != "table" && args.output != "json" {
         std.sys.Stdio.eprintln("blc: output must be table or json")
         return 2
     }
-    let tabs = tables()
     let files = collect_files(args.paths, WalkOpts { hidden: args.hidden, no_ignore: args.no_ignore }, args.exclude)
     let jobs = Vec.with_capacity(files.len())
     for path in move files {
         jobs.push(Job { path })
     }
-    let counted = count_jobs(jobs, tabs)
-    let sum = summarize(counted, args.files, args.sort)
+    let counted = count_jobs(jobs, reg)
+    let sum = summarize(counted, reg, args.files, args.sort)
     let text = if args.output == "json" { render_json(sum) } else { render_table(sum, TableOpts { files: args.files, color: want_color() }) }
     std.sys.Stdio.write_out(text)?
     0
@@ -50,6 +52,10 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
             run(args)?
         } catch {
             std.sys.IoError { .. } => 1,
+            LangFileError { path, reason } => {
+                std.sys.Stdio.eprintln("blc: $path: $reason")
+                2
+            },
             u => cli.report(u),
         }
     }

@@ -118,7 +118,7 @@ pub fn sort_reports(mut langs: Vec<LangReport>, key: str) {
     }
 }
 
-pub fn summarize(counted: Vec<Counted>, files_view: bool, sort_key: str) -> Summary {
+pub fn summarize(counted: Vec<Counted>, reg: Registry, files_view: bool, sort_key: str) -> Summary {
     let by: Map<str, LangReport> = Map.new()
     let inaccurate = false
     for c in counted {
@@ -128,7 +128,7 @@ pub fn summarize(counted: Vec<Counted>, files_view: bool, sort_key: str) -> Summ
             }
             continue
         }
-        let name = c.lang.name()
+        let name = reg.langs[c.lang].name.clone()
         let row = by.lookup(name) ?? LangReport { name: name.clone(), files: 0, stats: Stats {}, reports: [], inaccurate: false }
         row.files += 1
         row.stats = row.stats.add(c.stats)
@@ -186,10 +186,13 @@ pub fn render_json(sum: Summary) -> str {
     std.json.encode(sum)
 }
 
-pub fn render_languages() -> str {
+pub fn render_languages(reg: Registry) -> str {
     let out = ""
-    for id in all_langs() {
-        out.push(id.name())
+    for lang in reg.langs {
+        out.push(lang.name)
+        if !lang.origin.is_empty() {
+            out.push(" (${lang.origin})")
+        }
         out.push_byte('\n')
     }
     out
