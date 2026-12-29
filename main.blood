@@ -23,8 +23,13 @@ pub struct Args {
     paths: Vec<str>,
 }
 
-pub fn run(args: Args) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, LangFileError } {
-    let reg = load_registry(args.lang_file)?
+pub fn run(args: Args) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let reg = try { load_registry(args.lang_file)? } catch {
+        LangFileError { path, reason } => {
+            std.sys.Stdio.eprintln("blc: $path: $reason")
+            return 2
+        }
+    }
     if args.languages {
         std.sys.Stdio.write_out(render_languages(reg))?
         return 0
@@ -52,10 +57,6 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
             run(args)?
         } catch {
             std.sys.IoError { .. } => 1,
-            LangFileError { path, reason } => {
-                std.sys.Stdio.eprintln("blc: $path: $reason")
-                2
-            },
             u => cli.report(u),
         }
     }

@@ -122,13 +122,13 @@ pub fn summarize(counted: Vec<Counted>, reg: Registry, files_view: bool, sort_ke
     let by: Map<str, LangReport> = Map.new()
     let inaccurate = false
     for c in counted {
-        if c.skipped {
+        let .Some(id) = c.lang else {
             if c.inaccurate {
                 inaccurate = true
             }
             continue
         }
-        let name = reg.langs[c.lang].name.clone()
+        let name = reg.langs[id].name.clone()
         let row = by.lookup(name) ?? LangReport { name: name.clone(), files: 0, stats: Stats {}, reports: [], inaccurate: false }
         row.files += 1
         row.stats = row.stats.add(c.stats)

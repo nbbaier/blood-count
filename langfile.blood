@@ -1,8 +1,9 @@
 namespace blood_count
 
 /// One language in a language file. The field names follow tokei's `languages.json`, so an entry
-/// copied from there loads as it is. `important_syntax`, `kind`, `mime` and `path_suffixes` are
-/// read and ignored.
+/// copied from there loads as it is. `rust_raw_strings`, `cpp_raw_strings` and
+/// `rust_char_literals` are this program's own. `important_syntax`, `kind`, `mime` and
+/// `path_suffixes` are read and ignored.
 @derive(std.Json)
 @std.Json(deny_unknown_fields: true)
 pub struct LangEntry {
@@ -64,11 +65,7 @@ priv fn unescape(s: str) -> str {
     out.to_str() ?? s.clone()
 }
 
-priv fn has_syntax(e: LangEntry) -> bool {
-    e.line_comment.is_some() || e.multi_line_comments.is_some() || e.nested.is_some() || e.nested_comments.is_some() || e.quotes.is_some() || e.verbatim_quotes.is_some() || e.doc_quotes.is_some() || e.blank.is_some() || e.literate.is_some() || e.rust_raw_strings.is_some() || e.cpp_raw_strings.is_some() || e.rust_char_literals.is_some()
-}
-
-priv fn has_detection(e: LangEntry) -> bool {
+pub fn LangEntry.has_detection(e: LangEntry) -> bool {
     e.extensions.is_some() || e.filenames.is_some() || e.env.is_some() || e.shebangs.is_some()
 }
 
@@ -79,99 +76,104 @@ priv fn pair_of(lang: str, field: str, pair: Vec<str>) -> (str, str) fails { Inv
     (unescape(pair[0]), unescape(pair[1]))
 }
 
-priv fn push_blocks(mut out: Vec<Block>, lang: str, field: str, pairs: Option<Vec<Vec<str>>>, nested: bool) fails { Invalid } {
-    if pairs is .Some(ps) {
-        for p in ps {
-            let pair = pair_of(lang, field, p)?
-            out.push(Block { start: pair.0, end: pair.1, nested })
+priv fn replace_blocks(mut blocks: Vec<Block>, lang: str, field: str, pairs: Vec<Vec<str>>, nested: bool) fails { Invalid } {
+    let kept: Vec<Block> = []
+    for blk in blocks {
+        if blk.nested != nested {
+            kept.push(blk.clone())
         }
     }
+    for p in pairs {
+        let pair = pair_of(lang, field, p)?
+        kept.push(Block { start: pair.0, end: pair.1, nested })
+    }
+    blocks = kept
 }
 
-priv fn push_quotes(mut out: Vec<Quote>, lang: str, field: str, pairs: Option<Vec<Vec<str>>>, escape: bool, multiline: bool) fails { Invalid } {
-    if pairs is .Some(ps) {
-        for p in ps {
-            let pair = pair_of(lang, field, p)?
-            out.push(Quote { start: pair.0, end: pair.1, escape, multiline })
+priv fn replace_quotes(mut quotes: Vec<Quote>, lang: str, field: str, pairs: Vec<Vec<str>>, escape: bool, multiline: bool) fails { Invalid } {
+    let kept: Vec<Quote> = []
+    for qt in quotes {
+        let same_kind = if multiline { qt.multiline && qt.escape == escape } else { !qt.multiline }
+        if !same_kind {
+            kept.push(qt.clone())
         }
     }
+    for p in pairs {
+        let pair = pair_of(lang, field, p)?
+        kept.push(Quote { start: pair.0, end: pair.1, escape, multiline })
+    }
+    quotes = kept
 }
 
-priv fn spec_from(lang: str, e: LangEntry) -> Spec fails { Invalid } {
-    let line: Vec<str> = []
+priv fn merge_syntax(mut spec: Spec, lang: str, e: LangEntry) fails { Invalid } {
     if e.line_comment is .Some(marks) {
+        let line: Vec<str> = []
         for m in marks {
             if m.is_empty() {
                 fail Invalid { reason: "$lang: line_comment entries must not be empty" }
             }
             line.push(unescape(m))
         }
+        spec.line = line
     }
-    let blocks: Vec<Block> = []
-    push_blocks(mut blocks, lang, "multi_line_comments", e.multi_line_comments, e.nested ?? false)?
-    push_blocks(mut blocks, lang, "nested_comments", e.nested_comments, true)?
-    let nested = false
-    for blk in blocks {
-        if blk.nested {
-            nested = true
-        }
+    if e.multi_line_comments is .Some(pairs) {
+        replace_blocks(mut spec.blocks, lang, "multi_line_comments", pairs, false)?
     }
-    let quotes: Vec<Quote> = []
-    push_quotes(mut quotes, lang, "doc_quotes", e.doc_quotes, true, true)?
-    push_quotes(mut quotes, lang, "verbatim_quotes", e.verbatim_quotes, false, true)?
-    push_quotes(mut quotes, lang, "quotes", e.quotes, true, false)?
-    let blank_only = e.blank ?? false
-    let literate = e.literate ?? false
-    if blank_only && literate {
+    if e.nested_comments is .Some(pairs) {
+        replace_blocks(mut spec.blocks, lang, "nested_comments", pairs, true)?
+    }
+    if e.quotes is .Some(pairs) {
+        replace_quotes(mut spec.quotes, lang, "quotes", pairs, true, false)?
+    }
+    if e.doc_quotes is .Some(pairs) {
+        replace_quotes(mut spec.quotes, lang, "doc_quotes", pairs, true, true)?
+    }
+    if e.verbatim_quotes is .Some(pairs) {
+        replace_quotes(mut spec.quotes, lang, "verbatim_quotes", pairs, false, true)?
+    }
+    spec.nested = e.nested ?? spec.nested
+    spec.blank_only = e.blank ?? spec.blank_only
+    spec.literate = e.literate ?? spec.literate
+    spec.rust_raw = e.rust_raw_strings ?? spec.rust_raw
+    spec.cpp_raw = e.cpp_raw_strings ?? spec.cpp_raw
+    spec.rust_char = e.rust_char_literals ?? spec.rust_char
+    if spec.blank_only && spec.literate {
         fail Invalid { reason: "$lang: blank and literate cannot both be true" }
-    }
-    Spec {
-        line,
-        blocks,
-        nested,
-        quotes,
-        literate,
-        blank_only,
-        rust_raw: e.rust_raw_strings ?? false,
-        cpp_raw: e.cpp_raw_strings ?? false,
-        rust_char: e.rust_char_literals ?? false,
     }
 }
 
-priv fn claim(mut reg: Registry, lang: str, e: LangEntry, id: u64) fails { Invalid } {
-    if e.extensions is .Some(exts) {
-        for raw in exts {
-            let lower = std.text.ascii_lower_str(raw)
-            let ext = if lower.starts_with(".") { lower[1..lower.len()].clone() } else { lower.clone() }
-            if ext.is_empty() {
-                fail Invalid { reason: "$lang: extensions entries must not be empty" }
-            }
-            reg.ext.insert(ext, id)
-        }
+@derive(Copy, Eq)
+priv enum Rule {
+    Extension
+    FileName
+    Program
+    Shebang
+}
+
+priv fn rule_key(raw: str, rule: Rule) -> str {
+    match rule {
+        .Extension => if raw.starts_with(".") { raw[1..raw.len()].clone() } else { raw.clone() },
+        .Shebang => if raw.starts_with("#!") { shebang_token(raw) } else { "" },
+        _ => raw.clone(),
     }
-    if e.filenames is .Some(files) {
-        for raw in files {
-            if raw.is_empty() {
-                fail Invalid { reason: "$lang: filenames entries must not be empty" }
-            }
-            reg.names.insert(std.text.ascii_lower_str(raw), id)
-        }
+}
+
+priv fn put_rules(mut reg: Registry, lang: str, field: str, values: Option<Vec<str>>, rule: Rule, id: u64) fails { Invalid } {
+    let .Some(raws) = values else {
+        return
     }
-    if e.env is .Some(progs) {
-        for raw in progs {
-            if raw.is_empty() {
-                fail Invalid { reason: "$lang: env entries must not be empty" }
+    for raw in raws {
+        let key = rule_key(raw, rule)
+        if key.is_empty() {
+            if rule is .Shebang {
+                fail Invalid { reason: "$lang: $field entries must look like #!/bin/prog" }
             }
-            reg.interp.insert(std.text.ascii_lower_str(raw), id)
+            fail Invalid { reason: "$lang: $field entries must not be empty" }
         }
-    }
-    if e.shebangs is .Some(lines) {
-        for raw in lines {
-            let prog = if raw.starts_with("#!") { std.text.ascii_lower_str(shebang_token(raw)) } else { "" }
-            if prog.is_empty() {
-                fail Invalid { reason: "$lang: shebangs entries must look like #!/bin/prog" }
-            }
-            reg.interp.insert(prog, id)
+        match rule {
+            .Extension => reg.put_extension(key, id),
+            .FileName => reg.put_file_name(key, id),
+            _ => reg.put_interpreter(key, id),
         }
     }
 }
@@ -181,22 +183,36 @@ priv fn apply_entry(mut reg: Registry, key: str, e: LangEntry, origin: str) fail
     if name.is_empty() {
         fail Invalid { reason: "a language needs a name" }
     }
-    if reg.find(name) is .Some(id) {
-        if has_syntax(e) {
-            reg.langs[id].spec = spec_from(name, e)?
+    let id = if reg.find(name) is .Some(found) {
+        found
+    } else {
+        if !e.has_detection() {
+            fail Invalid { reason: "$name: a new language needs extensions, filenames, env or shebangs" }
         }
-        reg.langs[id].origin = origin.clone()
-        claim(mut reg, name, e, id)?
+        reg.add(name, Spec.plain())
+    }
+    merge_syntax(mut reg.langs[id].spec, name, e)?
+    reg.langs[id].origin = origin.clone()
+    put_rules(mut reg, name, "extensions", e.extensions, .Extension, id)?
+    put_rules(mut reg, name, "filenames", e.filenames, .FileName, id)?
+    put_rules(mut reg, name, "env", e.env, .Program, id)?
+    put_rules(mut reg, name, "shebangs", e.shebangs, .Shebang, id)?
+}
+
+priv fn refuse_repeated_keys(src: [u8]) fails { Invalid, std.json.Bad } {
+    let doc = std.json.Value.parse_bytes(src)?
+    let .Some(langs) = doc.get_view("languages") else {
         return
     }
-    if !has_detection(e) {
-        fail Invalid { reason: "$name: a new language needs extensions, filenames, env or shebangs" }
+    if langs is .Object { keys, .. } {
+        let seen: Set<str> = Set.new()
+        for i in 0..keys.len() {
+            let key = keys.get(i)
+            if !seen.insert(key.clone()) {
+                fail Invalid { reason: "\"$key\" is defined twice" }
+            }
+        }
     }
-    let id = reg.langs.len()
-    let spec = spec_from(name, e)?
-    reg.by_name.insert(name.clone(), id)
-    reg.langs.push(Lang { name: name.clone(), spec, origin: origin.clone() })
-    claim(mut reg, name, e, id)?
 }
 
 priv fn line_of(src: [u8], at: u64) -> u64 {
@@ -221,14 +237,21 @@ priv fn json_reason(src: [u8], at: u64, field: Option<str>, expected: str) -> st
 }
 
 /// Adds the languages in `src`, the text of a language file, to `reg`. An entry named like a
-/// language `reg` already has adds its extensions, filenames and shebang programs to that
-/// language; if it describes any syntax, that replaces the language's whole syntax. `origin` is
-/// the file's path, kept for `--languages` and error messages.
+/// language `reg` already has changes that language: each syntax field it gives replaces that
+/// field, and its extensions, filenames and shebang programs are added. `origin` is the file's
+/// path, kept for `--languages` and error messages.
 pub fn apply_lang_json(mut reg: Registry, src: [u8], origin: str) fails { LangFileError } {
-    let file = try { std.json.decode_bytes<LangFile>(src)? } catch {
+    let file = try {
+        let decoded = std.json.decode_bytes<LangFile>(src)?
+        refuse_repeated_keys(src)?
+        decoded
+    } catch {
         std.json.Bad { at, field, expected, .. } => {
             fail LangFileError { path: origin.clone(), reason: json_reason(src, at, field, expected) }
-        }
+        },
+        Invalid { reason } => {
+            fail LangFileError { path: origin.clone(), reason }
+        },
     }
     for key in file.languages.keys_view() {
         if file.languages.get_view(key) is .Some(entry) {

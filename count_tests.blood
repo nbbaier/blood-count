@@ -1,10 +1,15 @@
 namespace blood_count
 
-fn stats_of(src: [u8], lang: str) -> Stats {
-    let reg = Registry.builtin()
-    let id = reg.find(lang) ?? 0
-    assert reg.langs[id].name == lang
+fn count_as(reg: Registry, lang: str, src: [u8]) -> Stats needs { std.test.Asserts } {
+    let .Some(id) = reg.find(lang) else {
+        std.test.fail_msg("no language named $lang")
+        return Stats {}
+    }
     count_bytes(src, reg.langs[id].spec)
+}
+
+fn stats_of(src: [u8], lang: str) -> Stats needs { std.test.Asserts } {
+    count_as(Registry.builtin(), lang, src)
 }
 
 test "c classifies code comments and blanks" {

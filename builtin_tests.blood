@@ -1,0 +1,63 @@
+namespace blood_count
+
+// Counts recorded from the build of 59d0e9f, the last one with languages in an enum.
+struct Golden {
+    langs: Vec<str>
+    src: str
+    code: u64
+    comments: u64
+    blanks: u64
+}
+
+fn golden() -> Vec<Golden> {
+    [
+        Golden { langs: ["Blood"], src: "alpha beta\n\n// note\ngamma // trailing\nx = \"\"\"text // yy more\"\"\" tail\ny = \"\"\"a\\\"\"\"b\"\"\"\n// after escape\nz = \"\"\"first\n\n// inside\nlast\"\"\"\nx = \"text // yy more\" tail\ny = \"a\\\"b\"\n// after escape\nw = \"open\n// after open\nlet s = r#\"raw\n// in raw\n\"#;\nomega\n", code: 15, comments: 4, blanks: 1 },
+        Golden { langs: ["C", "C Header", "Objective-C", "Protobuf"], src: "alpha beta\n\n// note\ngamma // trailing\n/* one\n\ntwo */ delta\n/* three /* four */ five */\nepsilon\nx = \"text // /* more\" tail\ny = \"a\\\"b\"\n// after escape\nw = \"open\n// after open\nx = 'text // /* more' tail\ny = 'a\\'b'\n// after escape\nw = 'open\n// after open\nomega\n", code: 12, comments: 7, blanks: 1 },
+        Golden { langs: ["C++", "C++ Header"], src: "alpha beta\n\n// note\ngamma // trailing\n/* one\n\ntwo */ delta\n/* three /* four */ five */\nepsilon\nx = \"text // /* more\" tail\ny = \"a\\\"b\"\n// after escape\nw = \"open\n// after open\nx = 'text // /* more' tail\ny = 'a\\'b'\n// after escape\nw = 'open\n// after open\nauto t = R\"x(raw\n// in raw\n)x\";\nomega\n", code: 15, comments: 7, blanks: 1 },
+        Golden { langs: ["C#"], src: "alpha beta\n\n// note\ngamma // trailing\n/* one\n\ntwo */ delta\n/* three /* four */ five */\nepsilon\nx = @\"text // /* more\" tail\nz = @\"first\n\n// inside\nlast\"\nx = \"text // /* more\" tail\ny = \"a\\\"b\"\n// after escape\nw = \"open\n// after open\nx = 'text // /* more' tail\ny = 'a\\'b'\n// after escape\nw = 'open\n// after open\nomega\n", code: 17, comments: 7, blanks: 1 },
+        Golden { langs: ["Rust"], src: "alpha beta\n\n// note\ngamma // trailing\n/* one\n\ntwo */ delta\n/* three /* four */ five */\nepsilon\nx = \"text // /* more\" tail\ny = \"a\\\"b\"\n// after escape\nw = \"open\n// after open\nlet s = r#\"raw\n// in raw\n\"#;\nlet c = '\"'; // t\nfn f<'a>(x: &'a str) {} // t\nomega\n", code: 13, comments: 6, blanks: 1 },
+        Golden { langs: ["Go"], src: "alpha beta\n\n// note\ngamma // trailing\n/* one\n\ntwo */ delta\n/* three /* four */ five */\nepsilon\nx = `text // /* more` tail\nz = `first\n\n// inside\nlast`\nx = \"text // /* more\" tail\ny = \"a\\\"b\"\n// after escape\nw = \"open\n// after open\nx = 'text // /* more' tail\ny = 'a\\'b'\n// after escape\nw = 'open\n// after open\nomega\n", code: 17, comments: 7, blanks: 1 },
+        Golden { langs: ["Python", "TOML", "Elixir"], src: "alpha beta\n\n# note\ngamma # trailing\nx = \"\"\"text # yy more\"\"\" tail\ny = \"\"\"a\\\"\"\"b\"\"\"\n# after escape\nz = \"\"\"first\n\n# inside\nlast\"\"\"\nx = '''text # yy more''' tail\ny = '''a\\'''b'''\n# after escape\nz = '''first\n\n# inside\nlast'''\nx = \"text # yy more\" tail\ny = \"a\\\"b\"\n# after escape\nw = \"open\n# after open\nx = 'text # yy more' tail\ny = 'a\\'b'\n# after escape\nw = 'open\n# after open\nomega\n", code: 21, comments: 7, blanks: 1 },
+        Golden { langs: ["JavaScript", "TypeScript"], src: "alpha beta\n\n// note\ngamma // trailing\n/* one\n\ntwo */ delta\n/* three /* four */ five */\nepsilon\nx = `text // /* more` tail\ny = `a\\`b`\n// after escape\nz = `first\n\n// inside\nlast`\nx = \"text // /* more\" tail\ny = \"a\\\"b\"\n// after escape\nw = \"open\n// after open\nx = 'text // /* more' tail\ny = 'a\\'b'\n// after escape\nw = 'open\n// after open\nomega\n", code: 18, comments: 8, blanks: 1 },
+        Golden { langs: ["Java"], src: "alpha beta\n\n// note\ngamma // trailing\n/* one\n\ntwo */ delta\n/* three /* four */ five */\nepsilon\nx = \"\"\"text // /* more\"\"\" tail\ny = \"\"\"a\\\"\"\"b\"\"\"\n// after escape\nz = \"\"\"first\n\n// inside\nlast\"\"\"\nx = \"text // /* more\" tail\ny = \"a\\\"b\"\n// after escape\nw = \"open\n// after open\nx = 'text // /* more' tail\ny = 'a\\'b'\n// after escape\nw = 'open\n// after open\nomega\n", code: 18, comments: 8, blanks: 1 },
+        Golden { langs: ["Kotlin", "Scala"], src: "alpha beta\n\n// note\ngamma // trailing\n/* one\n\ntwo */ delta\n/* three /* four */ five */\nepsilon\nx = \"\"\"text // /* more\"\"\" tail\nz = \"\"\"first\n\n// inside\nlast\"\"\"\nx = \"text // /* more\" tail\ny = \"a\\\"b\"\n// after escape\nw = \"open\n// after open\nx = 'text // /* more' tail\ny = 'a\\'b'\n// after escape\nw = 'open\n// after open\nomega\n", code: 16, comments: 8, blanks: 1 },
+        Golden { langs: ["Swift"], src: "alpha beta\n\n// note\ngamma // trailing\n/* one\n\ntwo */ delta\n/* three /* four */ five */\nepsilon\nx = \"\"\"text // /* more\"\"\" tail\ny = \"\"\"a\\\"\"\"b\"\"\"\n// after escape\nz = \"\"\"first\n\n// inside\nlast\"\"\"\nx = \"text // /* more\" tail\ny = \"a\\\"b\"\n// after escape\nw = \"open\n// after open\nomega\n", code: 14, comments: 7, blanks: 1 },
+        Golden { langs: ["Ruby"], src: "alpha beta\n\n# note\ngamma # trailing\n=begin one\n\ntwo =end delta\n=begin three =begin four =end five =end\nepsilon\nx = \"text # =begin more\" tail\ny = \"a\\\"b\"\n# after escape\nw = \"open\n# after open\nx = 'text # =begin more' tail\ny = 'a\\'b'\n# after escape\nw = 'open\n# after open\nomega\n", code: 12, comments: 7, blanks: 1 },
+        Golden { langs: ["PHP"], src: "alpha beta\n\n// note\ngamma // trailing\n# note\ngamma # trailing\n/* one\n\ntwo */ delta\n/* three /* four */ five */\nepsilon\nx = \"text // /* more\" tail\ny = \"a\\\"b\"\n// after escape\nw = \"open\n// after open\nx = 'text // /* more' tail\ny = 'a\\'b'\n// after escape\nw = 'open\n// after open\nomega\n", code: 13, comments: 8, blanks: 1 },
+        Golden { langs: ["Shell"], src: "alpha beta\n\n# note\ngamma # trailing\nx = \"text # yy more\" tail\ny = \"a\\\"b\"\n# after escape\nw = \"open\n# after open\nx = 'text # yy more' tail\nz = 'first\n\n# inside\nlast'\nomega\n", code: 11, comments: 3, blanks: 1 },
+        Golden { langs: ["HTML", "XML", "Vue"], src: "alpha beta\n\n<!-- one\n\ntwo --> delta\n<!-- three <!-- four --> five -->\nepsilon\nx = \"text zz <!-- more\" tail\nw = \"open\nzz after open\nx = 'text zz <!-- more' tail\nw = 'open\nzz after open\nomega\n", code: 11, comments: 2, blanks: 1 },
+        Golden { langs: ["CSS"], src: "alpha beta\n\n/* one\n\ntwo */ delta\n/* three /* four */ five */\nepsilon\nx = \"text zz /* more\" tail\ny = \"a\\\"b\"\nzz after escape\nw = \"open\nzz after open\nx = 'text zz /* more' tail\ny = 'a\\'b'\nzz after escape\nw = 'open\nzz after open\nomega\n", code: 15, comments: 2, blanks: 1 },
+        Golden { langs: ["JSON"], src: "alpha beta\n\nomega\n", code: 2, comments: 0, blanks: 1 },
+        Golden { langs: ["YAML"], src: "alpha beta\n\n# note\ngamma # trailing\nx = \"text # yy more\" tail\ny = \"a\\\"b\"\n# after escape\nw = \"open\n# after open\nx = 'text # yy more' tail\nw = 'open\n# after open\nomega\n", code: 8, comments: 4, blanks: 1 },
+        Golden { langs: ["Markdown"], src: "alpha beta\n\nomega\n", code: 0, comments: 2, blanks: 1 },
+        Golden { langs: ["SQL"], src: "alpha beta\n\n-- note\ngamma -- trailing\n/* one\n\ntwo */ delta\n/* three /* four */ five */\nepsilon\nx = 'text -- /* more' tail\ny = 'a\\'b'\n-- after escape\nw = 'open\n-- after open\nx = \"text -- /* more\" tail\ny = \"a\\\"b\"\n-- after escape\nw = \"open\n-- after open\nomega\n", code: 12, comments: 7, blanks: 1 },
+        Golden { langs: ["Makefile", "Dockerfile", "Perl", "R"], src: "alpha beta\n\n# note\ngamma # trailing\nx = \"text # yy more\" tail\ny = \"a\\\"b\"\n# after escape\nw = \"open\n# after open\nx = 'text # yy more' tail\ny = 'a\\'b'\n# after escape\nw = 'open\n# after open\nomega\n", code: 9, comments: 5, blanks: 1 },
+        Golden { langs: ["CMake"], src: "alpha beta\n\n# note\ngamma # trailing\nx = \"text # yy more\" tail\ny = \"a\\\"b\"\n# after escape\nw = \"open\n# after open\nomega\n", code: 6, comments: 3, blanks: 1 },
+        Golden { langs: ["Lua"], src: "alpha beta\n\n-- note\ngamma -- trailing\n--[[ one\n\ntwo ]] delta\n--[[ three --[[ four ]] five ]]\nepsilon\nx = \"text -- --[[ more\" tail\ny = \"a\\\"b\"\n-- after escape\nw = \"open\n-- after open\nx = 'text -- --[[ more' tail\ny = 'a\\'b'\n-- after escape\nw = 'open\n-- after open\nomega\n", code: 12, comments: 7, blanks: 1 },
+        Golden { langs: ["Haskell"], src: "alpha beta\n\n-- note\ngamma -- trailing\n{- one\n\ntwo -} delta\n{- three {- four -} five -}\nepsilon\nx = \"text -- {- more\" tail\ny = \"a\\\"b\"\n-- after escape\nw = \"open\n-- after open\nomega\n", code: 8, comments: 6, blanks: 1 },
+        Golden { langs: ["Dart"], src: "alpha beta\n\n// note\ngamma // trailing\n/* one\n\ntwo */ delta\n/* three /* four */ five */\nepsilon\nx = \"\"\"text // /* more\"\"\" tail\ny = \"\"\"a\\\"\"\"b\"\"\"\n// after escape\nz = \"\"\"first\n\n// inside\nlast\"\"\"\nx = '''text // /* more''' tail\ny = '''a\\'''b'''\n// after escape\nz = '''first\n\n// inside\nlast'''\nx = \"text // /* more\" tail\ny = \"a\\\"b\"\n// after escape\nw = \"open\n// after open\nx = 'text // /* more' tail\ny = 'a\\'b'\n// after escape\nw = 'open\n// after open\nomega\n", code: 24, comments: 9, blanks: 1 },
+        Golden { langs: ["Zig"], src: "alpha beta\n\n// note\ngamma // trailing\nx = \"text // yy more\" tail\ny = \"a\\\"b\"\n// after escape\nw = \"open\n// after open\nx = 'text // yy more' tail\ny = 'a\\'b'\n// after escape\nw = 'open\n// after open\nomega\n", code: 9, comments: 5, blanks: 1 },
+        Golden { langs: ["Julia"], src: "alpha beta\n\n# note\ngamma # trailing\n#= one\n\ntwo =# delta\n#= three #= four =# five =#\nepsilon\nx = \"\"\"text # #= more\"\"\" tail\ny = \"\"\"a\\\"\"\"b\"\"\"\n# after escape\nz = \"\"\"first\n\n# inside\nlast\"\"\"\nx = \"text # #= more\" tail\ny = \"a\\\"b\"\n# after escape\nw = \"open\n# after open\nomega\n", code: 14, comments: 7, blanks: 1 },
+        Golden { langs: ["Vim script"], src: "alpha beta\n\n\" note\ngamma \" trailing\nx = 'text \" yy more' tail\nw = 'open\n\" after open\nomega\n", code: 5, comments: 2, blanks: 1 },
+        Golden { langs: ["Nix"], src: "alpha beta\n\n# note\ngamma # trailing\n/* one\n\ntwo */ delta\n/* three /* four */ five */\nepsilon\nx = ''text # /* more'' tail\nz = ''first\n\n# inside\nlast''\nx = \"text # /* more\" tail\ny = \"a\\\"b\"\n# after escape\nz = \"first\n\n# inside\nlast\"\nomega\n", code: 17, comments: 4, blanks: 1 },
+        Golden { langs: ["PowerShell"], src: "alpha beta\n\n# note\ngamma # trailing\n<# one\n\ntwo #> delta\n<# three <# four #> five #>\nepsilon\nx = \"text # <# more\" tail\ny = \"a\\\"b\"\n# after escape\nw = \"open\n# after open\nx = 'text # <# more' tail\nw = 'open\n# after open\nomega\n", code: 11, comments: 6, blanks: 1 },
+        Golden { langs: ["Lisp"], src: "alpha beta\n\n; note\ngamma ; trailing\n#| one\n\ntwo |# delta\n#| three #| four |# five |#\nepsilon\nx = \"text ; #| more\" tail\ny = \"a\\\"b\"\n; after escape\nw = \"open\n; after open\nomega\n", code: 8, comments: 6, blanks: 1 },
+        Golden { langs: ["Clojure"], src: "alpha beta\n\n; note\ngamma ; trailing\nx = \"text ; yy more\" tail\ny = \"a\\\"b\"\n; after escape\nw = \"open\n; after open\nomega\n", code: 6, comments: 3, blanks: 1 },
+        Golden { langs: ["OCaml"], src: "alpha beta\n\n(* one\n\ntwo *) delta\n(* three (* four *) five *)\nepsilon\nx = \"text zz (* more\" tail\ny = \"a\\\"b\"\nzz after escape\nw = \"open\nzz after open\nomega\n", code: 9, comments: 3, blanks: 1 },
+    ]
+}
+
+test "built-in languages count their samples as they did before the registry" {
+    let reg = Registry.builtin()
+    let seen: u64 = 0
+    for g in golden() {
+        for lang in g.langs {
+            let s = count_as(reg, lang, g.src)
+            std.test.assert_eq("$lang code", s.code, g.code)
+            std.test.assert_eq("$lang comments", s.comments, g.comments)
+            std.test.assert_eq("$lang blanks", s.blanks, g.blanks)
+            seen += 1
+        }
+    }
+    assert seen == reg.langs.len()
+}
