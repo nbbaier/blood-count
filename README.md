@@ -59,3 +59,9 @@ Unknown extensions are skipped. Extensionless files are identified by filename, 
 <!-- research notes listed in docs/research/README.md -->
 
 The counting rules above come from the tokei investigation in [docs/research](docs/research/README.md).
+
+## Performance
+
+<!-- measurements from docs/research/performance.md -->
+
+On an Apple M3 with a warm cache, the release `blood-count` binary was 1.10 MiB and tokei 15.0.0 was 4.75 MiB. Median wall time on a 4000-file synthetic tree was 31.11 ms for `blood-count` and 37.09 ms for tokei. Method, other corpora, and caveats are in [docs/research/performance.md](docs/research/performance.md).
