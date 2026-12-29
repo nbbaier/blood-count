@@ -53,3 +53,9 @@ By default the walker skips hidden files, follows `.gitignore` inside a git repo
 Blood, C, C Header, C++, C++ Header, C#, Objective-C, Rust, Go, Python, JavaScript, TypeScript, Java, Kotlin, Swift, Ruby, PHP, Shell, HTML, CSS, JSON, YAML, TOML, Markdown, XML, SQL, Makefile, Dockerfile, CMake, Lua, Perl, Haskell, Scala, Dart, Zig, Elixir, R, Julia, Vim script, Protobuf, Nix, PowerShell, Lisp, Clojure, OCaml, Vue.
 
 Unknown extensions are skipped. Extensionless files are identified by filename, then shebang.
+
+## Research
+
+<!-- research notes listed in docs/research/README.md -->
+
+The counting rules above come from the tokei investigation in [docs/research](docs/research/README.md).
