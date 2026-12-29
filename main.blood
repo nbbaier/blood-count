@@ -1,7 +1,7 @@
 namespace blood_count
 
 @derive(cli.Command)
-@cli.Command(name: "blood-count", version: "0.1.0", about: "Count lines of code, quickly.")
+@cli.Command(name: "blc", version: "0.1.0", about: "Count lines of code, quickly.")
 pub struct Args {
     @cli.Command(short: "f", long: "files", help: "Print statistics for individual files")
     files: bool,
@@ -27,7 +27,7 @@ pub fn run(args: Args) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std
         return 0
     }
     if args.output != "table" && args.output != "json" {
-        std.sys.Stdio.eprintln("blood-count: output must be table or json")
+        std.sys.Stdio.eprintln("blc: output must be table or json")
         return 2
     }
     let tabs = tables()
@@ -46,7 +46,7 @@ pub fn run(args: Args) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
     provide { std.tasks.PoolTasks } {
         try {
-            let args = cli.parse_versioned<Args>("blood-count", "0.1.0", std.os.args())?
+            let args = cli.parse_versioned<Args>("blc", "0.1.0", std.os.args())?
             run(args)?
         } catch {
             std.sys.IoError { .. } => 1,

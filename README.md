@@ -2,6 +2,8 @@
 
 A fast lines-of-code counter written in Blood, modeled on [tokei](https://github.com/XAMPPRocky/tokei).
 
+The project is named `blood-count`; the command-line binary is `blc`.
+
 It walks a tree, detects languages, and classifies each physical line as code, comment, or blank.
 
 ## Build
@@ -9,7 +11,7 @@ It walks a tree, detects languages, and classifies each physical line as code, c
 <!-- build command matching package.blood entry blood_count.main -->
 
 ```sh
-blood build -o ./blood_count
+blood build -o ./blc
 ```
 
 ## Usage
@@ -17,10 +19,10 @@ blood build -o ./blood_count
 <!-- CLI flags from the Args command in main.blood -->
 
 ```sh
-./blood_count
-./blood_count src --files
-./blood_count -o json -s code
-./blood_count --languages
+./blc
+./blc src --files
+./blc -o json -s code
+./blc --languages
 ```
 
 | Flag | Meaning |
@@ -64,4 +66,4 @@ The counting rules above come from the tokei investigation in [docs/research](do
 
 <!-- measurements from docs/research/performance.md -->
 
-On an Apple M3 with a warm cache, the release `blood-count` binary was 1.10 MiB and tokei 15.0.0 was 4.75 MiB. Median wall time on a 4000-file synthetic tree was 31.11 ms for `blood-count` and 37.09 ms for tokei. Method, other corpora, and caveats are in [docs/research/performance.md](docs/research/performance.md).
+On an Apple M3 with a warm cache, the release `blc` binary was 1.10 MiB and tokei 15.0.0 was 4.75 MiB. Median wall time on a 4000-file synthetic tree was 31.11 ms for `blc` and 37.09 ms for tokei. Method, other corpora, and caveats are in [docs/research/performance.md](docs/research/performance.md).
