@@ -1,55 +1,5 @@
 namespace blood_count
 
-@derive(Copy, Eq, Hash)
-pub enum LangId {
-    Blood
-    C
-    CHeader
-    Cpp
-    CppHeader
-    CSharp
-    ObjC
-    Rust
-    Go
-    Python
-    JavaScript
-    TypeScript
-    Java
-    Kotlin
-    Swift
-    Ruby
-    Php
-    Shell
-    Html
-    Css
-    Json
-    Yaml
-    Toml
-    Markdown
-    Xml
-    Sql
-    Make
-    Docker
-    Cmake
-    Lua
-    Perl
-    Haskell
-    Scala
-    Dart
-    Zig
-    Elixir
-    R
-    Julia
-    Vim
-    Protobuf
-    Nix
-    Powershell
-    Lisp
-    Clojure
-    Ocaml
-    Vue
-}
-
 @derive(Eq)
 pub struct Quote {
     pub start: str
@@ -62,6 +12,7 @@ pub struct Quote {
 pub struct Block {
     pub start: str
     pub end: str
+    pub nested: bool
 }
 
 pub struct Spec {
@@ -76,9 +27,18 @@ pub struct Spec {
     pub rust_char: bool
 }
 
-pub struct Tables {
-    pub ext: Map<str, LangId>
-    pub names: Map<str, LangId>
+pub struct Lang {
+    pub name: str
+    pub spec: Spec
+    pub origin: str
+}
+
+pub struct Registry {
+    pub langs: Vec<Lang>
+    pub by_name: Map<str, u64>
+    pub ext: Map<str, u64>
+    pub names: Map<str, u64>
+    pub interp: Map<str, u64>
 }
 
 priv fn q(move start: str, move end: str, escape: bool, multiline: bool) -> Quote {
@@ -86,7 +46,7 @@ priv fn q(move start: str, move end: str, escape: bool, multiline: bool) -> Quot
 }
 
 priv fn b(move start: str, move end: str) -> Block {
-    Block { start, end }
+    Block { start, end, nested: false }
 }
 
 priv fn spec_of(
@@ -100,6 +60,11 @@ priv fn spec_of(
     cpp_raw: bool,
     rust_char: bool,
 ) -> Spec {
+    if nested {
+        for blk in mut blocks {
+            blk.nested = true
+        }
+    }
     Spec { line, blocks, nested, quotes, literate, blank_only, rust_raw, cpp_raw, rust_char }
 }
 
@@ -119,220 +84,118 @@ priv fn cpp_like() -> Spec {
     spec_of(["//"], [b("/*", "*/")], false, c_quotes(), false, false, false, true, false)
 }
 
-pub fn LangId.name(id: LangId) -> str {
-    match id {
-        .Blood => "Blood",
-        .C => "C",
-        .CHeader => "C Header",
-        .Cpp => "C++",
-        .CppHeader => "C++ Header",
-        .CSharp => "C#",
-        .ObjC => "Objective-C",
-        .Rust => "Rust",
-        .Go => "Go",
-        .Python => "Python",
-        .JavaScript => "JavaScript",
-        .TypeScript => "TypeScript",
-        .Java => "Java",
-        .Kotlin => "Kotlin",
-        .Swift => "Swift",
-        .Ruby => "Ruby",
-        .Php => "PHP",
-        .Shell => "Shell",
-        .Html => "HTML",
-        .Css => "CSS",
-        .Json => "JSON",
-        .Yaml => "YAML",
-        .Toml => "TOML",
-        .Markdown => "Markdown",
-        .Xml => "XML",
-        .Sql => "SQL",
-        .Make => "Makefile",
-        .Docker => "Dockerfile",
-        .Cmake => "CMake",
-        .Lua => "Lua",
-        .Perl => "Perl",
-        .Haskell => "Haskell",
-        .Scala => "Scala",
-        .Dart => "Dart",
-        .Zig => "Zig",
-        .Elixir => "Elixir",
-        .R => "R",
-        .Julia => "Julia",
-        .Vim => "Vim script",
-        .Protobuf => "Protobuf",
-        .Nix => "Nix",
-        .Powershell => "PowerShell",
-        .Lisp => "Lisp",
-        .Clojure => "Clojure",
-        .Ocaml => "OCaml",
-        .Vue => "Vue",
+pub fn Registry.find(reg: Registry, name: str) -> Option<u64> {
+    reg.by_name.lookup(name)
+}
+
+priv fn add(mut r: Registry, name: str, move spec: Spec, exts: Vec<str>) {
+    let id = r.langs.len()
+    r.by_name.insert(name.clone(), id)
+    r.langs.push(Lang { name: name.clone(), spec, origin: "" })
+    for e in exts {
+        r.ext.insert(e.clone(), id)
     }
 }
 
-pub fn LangId.spec(id: LangId) -> Spec {
-    match id {
-        .Blood => spec_of(["//"], [], false, [q("\"\"\"", "\"\"\"", true, true), q("\"", "\"", true, false)], false, false, true, false, false),
-        .C => c_like(),
-        .CHeader => c_like(),
-        .Cpp => cpp_like(),
-        .CppHeader => cpp_like(),
-        .CSharp => spec_of(["//"], [b("/*", "*/")], false, [q("@\"", "\"", false, true), q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false),
-        .ObjC => c_like(),
-        .Rust => spec_of(["//"], [b("/*", "*/")], true, [q("\"", "\"", true, false)], false, false, true, false, true),
-        .Go => spec_of(["//"], [b("/*", "*/")], false, [q("`", "`", false, true), q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false),
-        .Python => spec_of(["#"], [], false, hash_quotes(), false, false, false, false, false),
-        .JavaScript => spec_of(["//"], [b("/*", "*/")], false, [q("`", "`", true, true), q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false),
-        .TypeScript => spec_of(["//"], [b("/*", "*/")], false, [q("`", "`", true, true), q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false),
-        .Java => spec_of(["//"], [b("/*", "*/")], false, [q("\"\"\"", "\"\"\"", true, true), q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false),
-        .Kotlin => spec_of(["//"], [b("/*", "*/")], true, [q("\"\"\"", "\"\"\"", false, true), q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false),
-        .Swift => spec_of(["//"], [b("/*", "*/")], true, [q("\"\"\"", "\"\"\"", true, true), q("\"", "\"", true, false)], false, false, false, false, false),
-        .Ruby => spec_of(["#"], [b("=begin", "=end")], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false),
-        .Php => spec_of(["//", "#"], [b("/*", "*/")], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false),
-        .Shell => spec_of(["#"], [], false, [q("\"", "\"", true, false), q("'", "'", false, true)], false, false, false, false, false),
-        .Html => spec_of([], [b("<!--", "-->")], false, [q("\"", "\"", false, false), q("'", "'", false, false)], false, false, false, false, false),
-        .Css => spec_of([], [b("/*", "*/")], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false),
-        .Json => spec_of([], [], false, [], false, true, false, false, false),
-        .Yaml => spec_of(["#"], [], false, [q("\"", "\"", true, false), q("'", "'", false, false)], false, false, false, false, false),
-        .Toml => spec_of(["#"], [], false, hash_quotes(), false, false, false, false, false),
-        .Markdown => spec_of([], [], false, [], true, false, false, false, false),
-        .Xml => spec_of([], [b("<!--", "-->")], false, [q("\"", "\"", false, false), q("'", "'", false, false)], false, false, false, false, false),
-        .Sql => spec_of(["--"], [b("/*", "*/")], false, [q("'", "'", true, false), q("\"", "\"", true, false)], false, false, false, false, false),
-        .Make => spec_of(["#"], [], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false),
-        .Docker => spec_of(["#"], [], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false),
-        .Cmake => spec_of(["#"], [], false, [q("\"", "\"", true, false)], false, false, false, false, false),
-        .Lua => spec_of(["--"], [b("--[[", "]]")], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false),
-        .Perl => spec_of(["#"], [], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false),
-        .Haskell => spec_of(["--"], [b("{-", "-}")], true, [q("\"", "\"", true, false)], false, false, false, false, false),
-        .Scala => spec_of(["//"], [b("/*", "*/")], true, [q("\"\"\"", "\"\"\"", false, true), q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false),
-        .Dart => spec_of(["//"], [b("/*", "*/")], false, [q("\"\"\"", "\"\"\"", true, true), q("'''", "'''", true, true), q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false),
-        .Zig => spec_of(["//"], [], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false),
-        .Elixir => spec_of(["#"], [], false, hash_quotes(), false, false, false, false, false),
-        .R => spec_of(["#"], [], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false),
-        .Julia => spec_of(["#"], [b("#=", "=#")], true, [q("\"\"\"", "\"\"\"", true, true), q("\"", "\"", true, false)], false, false, false, false, false),
-        .Vim => spec_of(["\""], [], false, [q("'", "'", false, false)], false, false, false, false, false),
-        .Protobuf => spec_of(["//"], [b("/*", "*/")], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false),
-        .Nix => spec_of(["#"], [b("/*", "*/")], false, [q("''", "''", false, true), q("\"", "\"", true, true)], false, false, false, false, false),
-        .Powershell => spec_of(["#"], [b("<#", "#>")], false, [q("\"", "\"", true, false), q("'", "'", false, false)], false, false, false, false, false),
-        .Lisp => spec_of([";"], [b("#|", "|#")], true, [q("\"", "\"", true, false)], false, false, false, false, false),
-        .Clojure => spec_of([";"], [], false, [q("\"", "\"", true, false)], false, false, false, false, false),
-        .Ocaml => spec_of([], [b("(*", "*)")], true, [q("\"", "\"", true, false)], false, false, false, false, false),
-        .Vue => spec_of([], [b("<!--", "-->")], false, [q("\"", "\"", false, false), q("'", "'", false, false)], false, false, false, false, false),
+priv fn file_name(mut r: Registry, file: str, lang: str) {
+    if r.find(lang) is .Some(id) {
+        r.names.insert(file.clone(), id)
     }
 }
 
-pub fn all_langs() -> Vec<LangId> {
-    [
-        .Blood, .C, .CHeader, .Cpp, .CppHeader, .CSharp, .ObjC, .Rust, .Go, .Python,
-        .JavaScript, .TypeScript, .Java, .Kotlin, .Swift, .Ruby, .Php, .Shell, .Html, .Css,
-        .Json, .Yaml, .Toml, .Markdown, .Xml, .Sql, .Make, .Docker, .Cmake, .Lua,
-        .Perl, .Haskell, .Scala, .Dart, .Zig, .Elixir, .R, .Julia, .Vim, .Protobuf,
-        .Nix, .Powershell, .Lisp, .Clojure, .Ocaml, .Vue,
-    ]
+priv fn shebang(mut r: Registry, prog: str, lang: str) {
+    if r.find(lang) is .Some(id) {
+        r.interp.insert(prog.clone(), id)
+    }
 }
 
-priv fn put_ext(mut t: Tables, ext: str, id: LangId) {
-    t.ext.insert(ext.clone(), id)
-}
-
-priv fn put_name(mut t: Tables, name: str, id: LangId) {
-    t.names.insert(name.clone(), id)
-}
-
-pub fn tables() -> Tables {
-    let t = Tables { ext: Map.new(), names: Map.new() }
-    put_ext(mut t, "blood", .Blood)
-    put_ext(mut t, "c", .C)
-    put_ext(mut t, "h", .CHeader)
-    put_ext(mut t, "cpp", .Cpp)
-    put_ext(mut t, "cc", .Cpp)
-    put_ext(mut t, "cxx", .Cpp)
-    put_ext(mut t, "hpp", .CppHeader)
-    put_ext(mut t, "hh", .CppHeader)
-    put_ext(mut t, "hxx", .CppHeader)
-    put_ext(mut t, "cs", .CSharp)
-    put_ext(mut t, "m", .ObjC)
-    put_ext(mut t, "mm", .ObjC)
-    put_ext(mut t, "rs", .Rust)
-    put_ext(mut t, "go", .Go)
-    put_ext(mut t, "py", .Python)
-    put_ext(mut t, "pyi", .Python)
-    put_ext(mut t, "js", .JavaScript)
-    put_ext(mut t, "mjs", .JavaScript)
-    put_ext(mut t, "cjs", .JavaScript)
-    put_ext(mut t, "jsx", .JavaScript)
-    put_ext(mut t, "ts", .TypeScript)
-    put_ext(mut t, "tsx", .TypeScript)
-    put_ext(mut t, "mts", .TypeScript)
-    put_ext(mut t, "cts", .TypeScript)
-    put_ext(mut t, "java", .Java)
-    put_ext(mut t, "kt", .Kotlin)
-    put_ext(mut t, "kts", .Kotlin)
-    put_ext(mut t, "swift", .Swift)
-    put_ext(mut t, "rb", .Ruby)
-    put_ext(mut t, "php", .Php)
-    put_ext(mut t, "sh", .Shell)
-    put_ext(mut t, "bash", .Shell)
-    put_ext(mut t, "zsh", .Shell)
-    put_ext(mut t, "html", .Html)
-    put_ext(mut t, "htm", .Html)
-    put_ext(mut t, "css", .Css)
-    put_ext(mut t, "json", .Json)
-    put_ext(mut t, "yml", .Yaml)
-    put_ext(mut t, "yaml", .Yaml)
-    put_ext(mut t, "toml", .Toml)
-    put_ext(mut t, "md", .Markdown)
-    put_ext(mut t, "markdown", .Markdown)
-    put_ext(mut t, "xml", .Xml)
-    put_ext(mut t, "sql", .Sql)
-    put_ext(mut t, "mk", .Make)
-    put_ext(mut t, "cmake", .Cmake)
-    put_ext(mut t, "lua", .Lua)
-    put_ext(mut t, "pl", .Perl)
-    put_ext(mut t, "pm", .Perl)
-    put_ext(mut t, "hs", .Haskell)
-    put_ext(mut t, "scala", .Scala)
-    put_ext(mut t, "dart", .Dart)
-    put_ext(mut t, "zig", .Zig)
-    put_ext(mut t, "ex", .Elixir)
-    put_ext(mut t, "exs", .Elixir)
-    put_ext(mut t, "r", .R)
-    put_ext(mut t, "jl", .Julia)
-    put_ext(mut t, "vim", .Vim)
-    put_ext(mut t, "proto", .Protobuf)
-    put_ext(mut t, "nix", .Nix)
-    put_ext(mut t, "ps1", .Powershell)
-    put_ext(mut t, "lisp", .Lisp)
-    put_ext(mut t, "lsp", .Lisp)
-    put_ext(mut t, "clj", .Clojure)
-    put_ext(mut t, "cljs", .Clojure)
-    put_ext(mut t, "ml", .Ocaml)
-    put_ext(mut t, "mli", .Ocaml)
-    put_ext(mut t, "vue", .Vue)
-    put_name(mut t, "makefile", .Make)
-    put_name(mut t, "gnumakefile", .Make)
-    put_name(mut t, "dockerfile", .Docker)
-    put_name(mut t, "cmakelists.txt", .Cmake)
-    put_name(mut t, "cargo.lock", .Toml)
-    put_name(mut t, "gemfile", .Ruby)
-    put_name(mut t, "rakefile", .Ruby)
-    t
+pub fn Registry.builtin() -> Registry {
+    let r = Registry { langs: [], by_name: Map.new(), ext: Map.new(), names: Map.new(), interp: Map.new() }
+    add(mut r, "Blood", spec_of(["//"], [], false, [q("\"\"\"", "\"\"\"", true, true), q("\"", "\"", true, false)], false, false, true, false, false), ["blood"])
+    add(mut r, "C", c_like(), ["c"])
+    add(mut r, "C Header", c_like(), ["h"])
+    add(mut r, "C++", cpp_like(), ["cpp", "cc", "cxx"])
+    add(mut r, "C++ Header", cpp_like(), ["hpp", "hh", "hxx"])
+    add(mut r, "C#", spec_of(["//"], [b("/*", "*/")], false, [q("@\"", "\"", false, true), q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false), ["cs"])
+    add(mut r, "Objective-C", c_like(), ["m", "mm"])
+    add(mut r, "Rust", spec_of(["//"], [b("/*", "*/")], true, [q("\"", "\"", true, false)], false, false, true, false, true), ["rs"])
+    add(mut r, "Go", spec_of(["//"], [b("/*", "*/")], false, [q("`", "`", false, true), q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false), ["go"])
+    add(mut r, "Python", spec_of(["#"], [], false, hash_quotes(), false, false, false, false, false), ["py", "pyi"])
+    add(mut r, "JavaScript", spec_of(["//"], [b("/*", "*/")], false, [q("`", "`", true, true), q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false), ["js", "mjs", "cjs", "jsx"])
+    add(mut r, "TypeScript", spec_of(["//"], [b("/*", "*/")], false, [q("`", "`", true, true), q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false), ["ts", "tsx", "mts", "cts"])
+    add(mut r, "Java", spec_of(["//"], [b("/*", "*/")], false, [q("\"\"\"", "\"\"\"", true, true), q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false), ["java"])
+    add(mut r, "Kotlin", spec_of(["//"], [b("/*", "*/")], true, [q("\"\"\"", "\"\"\"", false, true), q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false), ["kt", "kts"])
+    add(mut r, "Swift", spec_of(["//"], [b("/*", "*/")], true, [q("\"\"\"", "\"\"\"", true, true), q("\"", "\"", true, false)], false, false, false, false, false), ["swift"])
+    add(mut r, "Ruby", spec_of(["#"], [b("=begin", "=end")], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false), ["rb"])
+    add(mut r, "PHP", spec_of(["//", "#"], [b("/*", "*/")], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false), ["php"])
+    add(mut r, "Shell", spec_of(["#"], [], false, [q("\"", "\"", true, false), q("'", "'", false, true)], false, false, false, false, false), ["sh", "bash", "zsh"])
+    add(mut r, "HTML", spec_of([], [b("<!--", "-->")], false, [q("\"", "\"", false, false), q("'", "'", false, false)], false, false, false, false, false), ["html", "htm"])
+    add(mut r, "CSS", spec_of([], [b("/*", "*/")], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false), ["css"])
+    add(mut r, "JSON", spec_of([], [], false, [], false, true, false, false, false), ["json"])
+    add(mut r, "YAML", spec_of(["#"], [], false, [q("\"", "\"", true, false), q("'", "'", false, false)], false, false, false, false, false), ["yml", "yaml"])
+    add(mut r, "TOML", spec_of(["#"], [], false, hash_quotes(), false, false, false, false, false), ["toml"])
+    add(mut r, "Markdown", spec_of([], [], false, [], true, false, false, false, false), ["md", "markdown"])
+    add(mut r, "XML", spec_of([], [b("<!--", "-->")], false, [q("\"", "\"", false, false), q("'", "'", false, false)], false, false, false, false, false), ["xml"])
+    add(mut r, "SQL", spec_of(["--"], [b("/*", "*/")], false, [q("'", "'", true, false), q("\"", "\"", true, false)], false, false, false, false, false), ["sql"])
+    add(mut r, "Makefile", spec_of(["#"], [], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false), ["mk"])
+    add(mut r, "Dockerfile", spec_of(["#"], [], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false), [])
+    add(mut r, "CMake", spec_of(["#"], [], false, [q("\"", "\"", true, false)], false, false, false, false, false), ["cmake"])
+    add(mut r, "Lua", spec_of(["--"], [b("--[[", "]]")], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false), ["lua"])
+    add(mut r, "Perl", spec_of(["#"], [], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false), ["pl", "pm"])
+    add(mut r, "Haskell", spec_of(["--"], [b("{-", "-}")], true, [q("\"", "\"", true, false)], false, false, false, false, false), ["hs"])
+    add(mut r, "Scala", spec_of(["//"], [b("/*", "*/")], true, [q("\"\"\"", "\"\"\"", false, true), q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false), ["scala"])
+    add(mut r, "Dart", spec_of(["//"], [b("/*", "*/")], false, [q("\"\"\"", "\"\"\"", true, true), q("'''", "'''", true, true), q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false), ["dart"])
+    add(mut r, "Zig", spec_of(["//"], [], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false), ["zig"])
+    add(mut r, "Elixir", spec_of(["#"], [], false, hash_quotes(), false, false, false, false, false), ["ex", "exs"])
+    add(mut r, "R", spec_of(["#"], [], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false), ["r"])
+    add(mut r, "Julia", spec_of(["#"], [b("#=", "=#")], true, [q("\"\"\"", "\"\"\"", true, true), q("\"", "\"", true, false)], false, false, false, false, false), ["jl"])
+    add(mut r, "Vim script", spec_of(["\""], [], false, [q("'", "'", false, false)], false, false, false, false, false), ["vim"])
+    add(mut r, "Protobuf", spec_of(["//"], [b("/*", "*/")], false, [q("\"", "\"", true, false), q("'", "'", true, false)], false, false, false, false, false), ["proto"])
+    add(mut r, "Nix", spec_of(["#"], [b("/*", "*/")], false, [q("''", "''", false, true), q("\"", "\"", true, true)], false, false, false, false, false), ["nix"])
+    add(mut r, "PowerShell", spec_of(["#"], [b("<#", "#>")], false, [q("\"", "\"", true, false), q("'", "'", false, false)], false, false, false, false, false), ["ps1"])
+    add(mut r, "Lisp", spec_of([";"], [b("#|", "|#")], true, [q("\"", "\"", true, false)], false, false, false, false, false), ["lisp", "lsp"])
+    add(mut r, "Clojure", spec_of([";"], [], false, [q("\"", "\"", true, false)], false, false, false, false, false), ["clj", "cljs"])
+    add(mut r, "OCaml", spec_of([], [b("(*", "*)")], true, [q("\"", "\"", true, false)], false, false, false, false, false), ["ml", "mli"])
+    add(mut r, "Vue", spec_of([], [b("<!--", "-->")], false, [q("\"", "\"", false, false), q("'", "'", false, false)], false, false, false, false, false), ["vue"])
+    file_name(mut r, "makefile", "Makefile")
+    file_name(mut r, "gnumakefile", "Makefile")
+    file_name(mut r, "dockerfile", "Dockerfile")
+    file_name(mut r, "cmakelists.txt", "CMake")
+    file_name(mut r, "cargo.lock", "TOML")
+    file_name(mut r, "gemfile", "Ruby")
+    file_name(mut r, "rakefile", "Ruby")
+    shebang(mut r, "python", "Python")
+    shebang(mut r, "bash", "Shell")
+    shebang(mut r, "sh", "Shell")
+    shebang(mut r, "zsh", "Shell")
+    shebang(mut r, "dash", "Shell")
+    shebang(mut r, "ruby", "Ruby")
+    shebang(mut r, "perl", "Perl")
+    shebang(mut r, "node", "JavaScript")
+    shebang(mut r, "nodejs", "JavaScript")
+    shebang(mut r, "php", "PHP")
+    shebang(mut r, "lua", "Lua")
+    shebang(mut r, "julia", "Julia")
+    shebang(mut r, "rscript", "R")
+    shebang(mut r, "pwsh", "PowerShell")
+    shebang(mut r, "powershell", "PowerShell")
+    r
 }
 
 priv fn file_name_of(path: str) -> str {
     std.path.file_name(path) ?? path
 }
 
-pub fn detect_path(path: str, tabs: Tables) -> Option<LangId> {
+pub fn detect_path(path: str, reg: Registry) -> Option<u64> {
     let name = std.text.ascii_lower_str(file_name_of(path))
-    if tabs.names.lookup(name) is .Some(id) {
+    if reg.names.lookup(name) is .Some(id) {
         return .Some(id)
     }
     let ext = std.path.extension(path) ?? ""
     if ext.is_empty() {
         return .None
     }
-    tabs.ext.lookup(std.text.ascii_lower_str(ext))
+    reg.ext.lookup(std.text.ascii_lower_str(ext))
 }
 
 priv fn shebang_token(line: [u8]) -> str {
@@ -371,37 +234,22 @@ priv fn strip_digits(name: str) -> str {
     if i == n { name } else { std.text.from_utf8_slice(b[0..i]) ?? name }
 }
 
-pub fn detect_shebang(src: [u8]) -> Option<LangId> {
+pub fn detect_shebang(src: [u8], reg: Registry) -> Option<u64> {
     if src.len() < 2 || src[0] != '#' || src[1] != '!' {
         return .None
     }
     let lim = if src.len() < 128 { src.len() } else { 128 }
     let nl = std.bytes.find_byte(src, 0, lim, '\n')
-    let token = std.text.ascii_lower_str(strip_digits(shebang_token(src[0..nl])))
-    match token {
-        "python" => .Some(.Python),
-        "python3" => .Some(.Python),
-        "bash" => .Some(.Shell),
-        "sh" => .Some(.Shell),
-        "zsh" => .Some(.Shell),
-        "dash" => .Some(.Shell),
-        "ruby" => .Some(.Ruby),
-        "perl" => .Some(.Perl),
-        "node" => .Some(.JavaScript),
-        "nodejs" => .Some(.JavaScript),
-        "php" => .Some(.Php),
-        "lua" => .Some(.Lua),
-        "julia" => .Some(.Julia),
-        "rscript" => .Some(.R),
-        "pwsh" => .Some(.Powershell),
-        "powershell" => .Some(.Powershell),
-        _ => .None,
-    }
-}
-
-pub fn detect(path: str, src: [u8], tabs: Tables) -> Option<LangId> {
-    if detect_path(path, tabs) is .Some(id) {
+    let token = std.text.ascii_lower_str(shebang_token(src[0..nl]))
+    if reg.interp.lookup(token) is .Some(id) {
         return .Some(id)
     }
-    detect_shebang(src)
+    reg.interp.lookup(strip_digits(token))
+}
+
+pub fn detect(path: str, src: [u8], reg: Registry) -> Option<u64> {
+    if detect_path(path, reg) is .Some(id) {
+        return .Some(id)
+    }
+    detect_shebang(src, reg)
 }

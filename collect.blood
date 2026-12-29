@@ -12,7 +12,7 @@ pub struct Job {
 
 pub struct Counted {
     pub path: str
-    pub lang: LangId
+    pub lang: u64
     pub stats: Stats
     pub inaccurate: bool
     pub skipped: bool
@@ -63,25 +63,25 @@ pub fn collect_files(roots: Vec<str>, opts: WalkOpts, excludes: Vec<str>) -> Vec
     files
 }
 
-pub fn count_job(job: Job, tabs: Tables) -> Counted needs { std.sys.Fs } {
+pub fn count_job(job: Job, reg: Registry) -> Counted needs { std.sys.Fs } {
     let data = try { std.sys.Fs.read(job.path)? } catch {
         std.sys.IoError { .. } => {
-            return Counted { path: job.path.clone(), lang: .Json, stats: Stats {}, inaccurate: true, skipped: true }
+            return Counted { path: job.path.clone(), lang: 0, stats: Stats {}, inaccurate: true, skipped: true }
         }
     }
     if looks_binary(data) {
-        return Counted { path: job.path.clone(), lang: .Json, stats: Stats {}, inaccurate: false, skipped: true }
+        return Counted { path: job.path.clone(), lang: 0, stats: Stats {}, inaccurate: false, skipped: true }
     }
-    let lang = detect(job.path, data, tabs)
+    let lang = detect(job.path, data, reg)
     if lang is .None {
-        return Counted { path: job.path.clone(), lang: .Json, stats: Stats {}, inaccurate: false, skipped: true }
+        return Counted { path: job.path.clone(), lang: 0, stats: Stats {}, inaccurate: false, skipped: true }
     }
     if lang is .Some(id) {
-        return Counted { path: job.path.clone(), lang: id, stats: count_bytes(data, id.spec()), inaccurate: false, skipped: false }
+        return Counted { path: job.path.clone(), lang: id, stats: count_bytes(data, reg.langs[id].spec), inaccurate: false, skipped: false }
     }
-    Counted { path: job.path.clone(), lang: .Json, stats: Stats {}, inaccurate: false, skipped: true }
+    Counted { path: job.path.clone(), lang: 0, stats: Stats {}, inaccurate: false, skipped: true }
 }
 
-pub fn count_jobs(jobs: Vec<Job>, tabs: Tables) -> Vec<Counted> needs { std.sys.Fs, std.tasks.Tasks } {
-    std.tasks.par_map(jobs, { job => count_job(job, tabs) })
+pub fn count_jobs(jobs: Vec<Job>, reg: Registry) -> Vec<Counted> needs { std.sys.Fs, std.tasks.Tasks } {
+    std.tasks.par_map(jobs, { job => count_job(job, reg) })
 }

@@ -288,7 +288,7 @@ pub fn count_bytes(src: [u8], spec: Spec) -> Stats {
                 let top = scan.stack[scan.stack.len() - 1]
                 if spec.nested {
                     if match_block_start(src, i, spec.blocks) is .Some(blk) {
-                        if blk.end == top {
+                        if blk.nested && blk.end == top {
                             scan.stack.push(blk.end)
                             i += blk.start.len()
                             continue
