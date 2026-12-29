@@ -12,10 +12,9 @@ pub struct Job {
 
 pub struct Counted {
     pub path: str
-    pub lang: u64
+    pub lang: Option<u64>
     pub stats: Stats
     pub inaccurate: bool
-    pub skipped: bool
 }
 
 priv fn parse_excludes(pats: Vec<str>) -> Vec<walk.Glob> {
@@ -63,23 +62,23 @@ pub fn collect_files(roots: Vec<str>, opts: WalkOpts, excludes: Vec<str>) -> Vec
     files
 }
 
+priv fn uncounted(path: str, inaccurate: bool) -> Counted {
+    Counted { path: path.clone(), lang: .None, stats: Stats {}, inaccurate }
+}
+
 pub fn count_job(job: Job, reg: Registry) -> Counted needs { std.sys.Fs } {
     let data = try { std.sys.Fs.read(job.path)? } catch {
         std.sys.IoError { .. } => {
-            return Counted { path: job.path.clone(), lang: 0, stats: Stats {}, inaccurate: true, skipped: true }
+            return uncounted(job.path, true)
         }
     }
     if looks_binary(data) {
-        return Counted { path: job.path.clone(), lang: 0, stats: Stats {}, inaccurate: false, skipped: true }
+        return uncounted(job.path, false)
     }
-    let lang = detect(job.path, data, reg)
-    if lang is .None {
-        return Counted { path: job.path.clone(), lang: 0, stats: Stats {}, inaccurate: false, skipped: true }
+    if detect(job.path, data, reg) is .Some(id) {
+        return Counted { path: job.path.clone(), lang: .Some(id), stats: count_bytes(data, reg.langs[id].spec), inaccurate: false }
     }
-    if lang is .Some(id) {
-        return Counted { path: job.path.clone(), lang: id, stats: count_bytes(data, reg.langs[id].spec), inaccurate: false, skipped: false }
-    }
-    Counted { path: job.path.clone(), lang: 0, stats: Stats {}, inaccurate: false, skipped: true }
+    uncounted(job.path, false)
 }
 
 pub fn count_jobs(jobs: Vec<Job>, reg: Registry) -> Vec<Counted> needs { std.sys.Fs, std.tasks.Tasks } {

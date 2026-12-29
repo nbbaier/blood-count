@@ -20,19 +20,41 @@ fn refusal(json: str) -> str {
     }
 }
 
-fn count_as(reg: Registry, lang: str, src: str) -> Stats {
-    let id = reg.find(lang) ?? 0
-    assert reg.langs[id].name == lang
-    count_bytes(src, reg.langs[id].spec)
+fn builtin_count() -> u64 {
+    Registry.builtin().langs.len()
 }
 
-test "every built-in detection rule names a built-in language" {
+fn rust_sample() -> str {
+    "/* a /* b */ c */\nlet s = r#\"\n// raw\n\"#;\nlet c = '\"'; // t\n// c\n"
+}
+
+test "built-in names are unique and every rule points at a language" {
     let reg = Registry.builtin()
-    assert reg.langs.len() == 46
-    assert reg.by_name.len() == 46
-    assert reg.ext.len() == 68
-    assert reg.names.len() == 7
-    assert reg.interp.len() == 15
+    let n = reg.langs.len()
+    assert reg.by_name.len() == n
+    for lang in reg.langs {
+        assert reg.find(lang.name) is .Some(id) && reg.langs[id].name == lang.name
+        assert lang.origin.is_empty()
+    }
+    for key in reg.by_extension.keys_view() {
+        assert (reg.by_extension.lookup(key) ?? n) < n
+        assert std.text.ascii_lower_str(key) == key
+    }
+    for key in reg.by_file_name.keys_view() {
+        assert (reg.by_file_name.lookup(key) ?? n) < n
+        assert std.text.ascii_lower_str(key) == key
+    }
+    for key in reg.by_interpreter.keys_view() {
+        assert (reg.by_interpreter.lookup(key) ?? n) < n
+        assert std.text.ascii_lower_str(key) == key
+    }
+    assert detect_path("Cargo.lock", reg) == reg.find("TOML")
+    assert detect_path("Gemfile", reg) == reg.find("Ruby")
+    assert detect_path("CMakeLists.txt", reg) == reg.find("CMake")
+    assert detect_path("Dockerfile", reg) == reg.find("Dockerfile")
+    assert detect_shebang("#!/usr/bin/env node\n", reg) == reg.find("JavaScript")
+    assert detect_shebang("#!/usr/bin/Rscript\n", reg) == reg.find("R")
+    assert detect_shebang("#!/usr/bin/pwsh\n", reg) == reg.find("PowerShell")
 }
 
 test "a language file adds a language" {
@@ -41,12 +63,12 @@ test "a language file adds a language" {
         "quotes": [["\"", "\""]],
         "extensions": ["gleam", ".GLM"],
         "filenames": ["Gleam.lock"],
-        "env": ["gleam"],
+        "env": ["Gleam"],
         "shebangs": ["#!/usr/local/bin/glm -q"]
     }}}"##)
     let id = reg.find("Gleam")
     assert id is .Some(_)
-    assert reg.langs.len() == 47
+    assert reg.langs.len() == builtin_count() + 1
     assert detect_path("src/app.gleam", reg) == id
     assert detect_path("src/app.glm", reg) == id
     assert detect_path("gleam.lock", reg) == id
@@ -64,24 +86,91 @@ test "the name field is the language's name" {
     assert reg.find("FSharp") is .None
 }
 
+test "names match without regard to case and keep their first spelling" {
+    let reg = loaded(r##"{"languages": {
+        "rust": {"extensions": ["rs2"]},
+        "VimScript": {"name": "Vim Script", "extensions": ["vimrc"]}
+    }}"##)
+    assert reg.langs.len() == builtin_count()
+    assert detect_path("a.rs", reg) == reg.find("Rust")
+    assert detect_path("a.rs2", reg) == reg.find("Rust")
+    assert detect_path("a.vimrc", reg) == reg.find("Vim script")
+    let lines = render_languages(reg).lines()
+    assert lines.contains("Rust (test.json)")
+    assert lines.contains("Vim script (test.json)")
+    let s = count_as(reg, "RUST", rust_sample())
+    assert s.code == 4
+    assert s.comments == 2
+}
+
 test "detection rules for a built-in language leave its syntax alone" {
     let reg = loaded(r##"{"languages": {"C++ Header": {"extensions": ["h"]}}}"##)
     let id = reg.find("C++ Header")
-    assert reg.langs.len() == 46
+    assert reg.langs.len() == builtin_count()
     assert detect_path("include/foo.h", reg) == id
     assert detect_path("include/foo.hpp", reg) == id
-    assert reg.langs[id ?? 0].origin == "test.json"
     let s = count_as(reg, "C++ Header", "// c\nconst char* s = R\"x(\n// raw\n)x\";\n")
     assert s.comments == 1
     assert s.code == 3
 }
 
-test "syntax for a built-in language replaces all of its syntax" {
-    let reg = loaded(r##"{"languages": {"Rust": {"line_comment": ["//"]}}}"##)
-    assert detect_path("src/main.rs", reg) == reg.find("Rust")
-    let s = count_as(reg, "Rust", "/* no longer\na comment */\n// c\n")
-    assert s.code == 2
-    assert s.comments == 1
+test "a syntax field replaces only that field of a built-in language" {
+    let same = loaded(r##"{"languages": {"Rust": {"nested": true, "rust_raw_strings": true}}}"##)
+    let before = count_as(same, "Rust", rust_sample())
+    assert before.code == 4
+    assert before.comments == 2
+    let flat = loaded(r##"{"languages": {"Rust": {"nested": false}}}"##)
+    let unnested = count_as(flat, "Rust", rust_sample())
+    assert unnested.code == 5
+    assert unnested.comments == 1
+    let hashed = loaded(r##"{"languages": {"Rust": {"line_comment": ["#"]}}}"##)
+    let s = count_as(hashed, "Rust", "/* a /* b */ c */\n# c\n// code now\nlet s = r#\"\n# raw\n\"#;\n")
+    assert s.comments == 2
+    assert s.code == 4
+}
+
+test "each quote field replaces its own kind of string" {
+    let reg = loaded(r##"{"languages": {"Python": {"quotes": []}}}"##)
+    let s = count_as(reg, "Python", "x = \"\"\"a\n# in doc\n\"\"\"\ny = '# not a string now\n")
+    assert s.code == 4
+    assert s.comments == 0
+    let docless = loaded(r##"{"languages": {"Python": {"doc_quotes": []}}}"##)
+    let t = count_as(docless, "Python", "x = \"\"\"a\n# c\n\"\"\"\ny = '# still a string'\n")
+    assert t.code == 3
+    assert t.comments == 1
+    let go = loaded(r##"{"languages": {"Go": {"quotes": [["\"", "\""]]}}}"##)
+    let raw = count_as(go, "Go", "var s = `\n// in raw\n`\n")
+    assert raw.code == 3
+}
+
+test "tokei entries over built-ins keep the raw strings and char literals" {
+    let reg = loaded(r###"{"languages": {
+        "Cpp": {
+            "name": "C++",
+            "line_comment": ["//"],
+            "multi_line_comments": [["/*", "*/"]],
+            "quotes": [["\\\"", "\\\""]],
+            "verbatim_quotes": [["R\\\"(", ")\\\""]],
+            "extensions": ["cc", "cpp", "cxx", "c++", "pcc", "tpp"]
+        },
+        "Rust": {
+            "line_comment": ["//"],
+            "multi_line_comments": [["/*", "*/"]],
+            "nested": true,
+            "important_syntax": ["///", "//!"],
+            "extensions": ["rs"],
+            "quotes": [["\\\"", "\\\""], ["#\\\"", "\\\"#"]],
+            "verbatim_quotes": [["r##\\\"", "\\\"##"], ["r#\\\"", "\\\"#"]]
+        }
+    }}"###)
+    assert reg.langs.len() == builtin_count()
+    let cpp = count_as(reg, "C++", "auto t = R\"x(\n/* in raw\n)x\";\nint y;\n")
+    assert cpp.code == 4
+    assert cpp.comments == 0
+    let rust = count_as(reg, "Rust", rust_sample())
+    assert rust.code == 4
+    assert rust.comments == 2
+    assert detect_path("a.tpp", reg) == reg.find("C++")
 }
 
 test "tokei entries load with their escaped delimiters" {
@@ -101,14 +190,6 @@ test "tokei entries load with their escaped delimiters" {
             "verbatim_quotes": [["@\\\"", "\\\""]],
             "extensions": ["cs", "csx"]
         },
-        "Python": {
-            "line_comment": ["#"],
-            "doc_quotes": [["\\\"\\\"\\\"", "\\\"\\\"\\\""], ["'''", "'''"]],
-            "quotes": [["\\\"", "\\\""], ["'", "'"]],
-            "env": ["python", "python2", "python3"],
-            "mime": ["text/x-python"],
-            "extensions": ["py", "pyw", "pyi"]
-        },
         "Forth": {
             "line_comment": ["\\\\ "],
             "multi_line_comments": [["( ", ")"]],
@@ -124,20 +205,36 @@ test "tokei entries load with their escaped delimiters" {
             "extensions": ["html", "htm"]
         }
     }}"##)
-    assert reg.langs.len() == 48
+    assert reg.langs.len() == builtin_count() + 2
     let d = count_as(reg, "D", "/+ a /+ b +/ still +/\n/* a /* b */ x */\nstring s = \"// not\";\n")
     assert d.comments == 1
     assert d.code == 2
     let cs = count_as(reg, "C#", "var s = @\"a\n// in verbatim\n\";\n// c\n")
     assert cs.code == 3
     assert cs.comments == 1
-    let py = count_as(reg, "Python", "x = \"\"\"a\n# in doc\n\"\"\"\n# c\n")
-    assert py.code == 3
-    assert py.comments == 1
-    assert detect_path("stubs/a.pyw", reg) == reg.find("Python")
+    assert detect_path("a.csx", reg) == reg.find("C#")
     let forth = count_as(reg, "Forth", "\\ c\n1 2 +\n")
     assert forth.comments == 1
     assert forth.code == 1
+}
+
+test "a nested pair nests only inside itself" {
+    let d = loaded(r##"{"languages": {"D": {
+        "multi_line_comments": [["/*", "*/"]],
+        "nested_comments": [["/+", "+/"]],
+        "extensions": ["d"]
+    }}}"##)
+    let s = count_as(d, "D", "/* /+ */\nint x;\n/* +/ */\nint y;\n")
+    assert s.code == 2
+    assert s.comments == 2
+    let shared = loaded(r##"{"languages": {"Odd": {
+        "multi_line_comments": [["/*", "*/"]],
+        "nested_comments": [["(*", "*/"]],
+        "extensions": ["odd"]
+    }}}"##)
+    let t = count_as(shared, "Odd", "/* a (* b */\ncode\n(* a (* b */ c */\ncode\n")
+    assert t.code == 2
+    assert t.comments == 2
 }
 
 test "nested true nests every block comment" {
@@ -189,15 +286,20 @@ test "bad language files are refused with a reason" {
     assert refusal("{") == "line 1: expected a JSON value"
     assert refusal("{\"languages\": {\"X\": {\"line_comments\": [\"#\"]}}}") == "line 1: expected a known field at \"line_comments\""
     assert refusal("{\n\"languages\": {\n\"X\": {\"extensions\": \"x\"}}}") == "line 3: expected a list at \"extensions\""
+    assert refusal(r##"{"languages": {"X": {"extensions": ["x"],}}}"##) != ""
     assert refusal(r##"{"languages": {"X": {"line_comment": ["#"]}}}"##) == "X: a new language needs extensions, filenames, env or shebangs"
     assert refusal(r##"{"languages": {"X": {"extensions": ["."]}}}"##) == "X: extensions entries must not be empty"
+    assert refusal(r##"{"languages": {"X": {"filenames": [""]}}}"##) == "X: filenames entries must not be empty"
+    assert refusal(r##"{"languages": {"X": {"env": [""]}}}"##) == "X: env entries must not be empty"
     assert refusal(r##"{"languages": {"X": {"extensions": ["x"], "quotes": [["'"]]}}}"##) == "X: each quotes entry must be a [start, end] pair of non-empty strings"
     assert refusal(r##"{"languages": {"X": {"extensions": ["x"], "multi_line_comments": [["/*", ""]]}}}"##) == "X: each multi_line_comments entry must be a [start, end] pair of non-empty strings"
     assert refusal(r##"{"languages": {"X": {"extensions": ["x"], "line_comment": [""]}}}"##) == "X: line_comment entries must not be empty"
     assert refusal(r##"{"languages": {"X": {"extensions": ["x"], "shebangs": ["/bin/x"]}}}"##) == "X: shebangs entries must look like #!/bin/prog"
     assert refusal(r##"{"languages": {"X": {"extensions": ["x"], "blank": true, "literate": true}}}"##) == "X: blank and literate cannot both be true"
+    assert refusal(r##"{"languages": {"Markdown": {"blank": true}}}"##) == "Markdown: blank and literate cannot both be true"
     assert refusal(r##"{"languages": {"": {"extensions": ["x"]}}}"##) == "a language needs a name"
     assert refusal(r##"{"langs": {}}"##) == "line 1: expected a known field at \"langs\""
+    assert refusal(r##"{"languages": {"Aaa": {"extensions": ["a"]}, "Aaa": {"extensions": ["b"]}}}"##) == "\"Aaa\" is defined twice"
 }
 
 test "language files load from disk and a missing optional file is fine" {
@@ -206,8 +308,8 @@ test "language files load from disk and a missing optional file is fine" {
         let reg = Registry.builtin()
         load_lang_file(mut reg, "langs.json", true)?
         load_lang_file(mut reg, "absent.json", false)?
-        assert reg.langs.len() == 47
-        assert reg.langs[46].origin == "langs.json"
+        assert reg.langs.len() == builtin_count() + 1
+        assert reg.find("Gleam") is .Some(id) && reg.langs[id].origin == "langs.json"
         let missing = try {
             load_lang_file(mut reg, "absent.json", true)?
             ""
@@ -218,11 +320,44 @@ test "language files load from disk and a missing optional file is fine" {
     }
 }
 
+test "the user's file loads first and each --lang-file after it in order" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.TestControl.set("XDG_CONFIG_HOME", "/cfg")
+        assert user_lang_file() == .Some("/cfg/blc/languages.json")
+        assert load_registry([])?.langs.len() == builtin_count()
+        std.sys.Fs.make_dir_all("/cfg/blc")?
+        std.sys.write_text("/cfg/blc/languages.json", r##"{"languages": {"User": {"extensions": ["x", "u"]}}}"##)?
+        std.sys.write_text("one.json", r##"{"languages": {"One": {"extensions": ["x", "o"]}}}"##)?
+        std.sys.write_text("two.json", r##"{"languages": {"Two": {"extensions": ["x"]}}}"##)?
+        let user_only = load_registry([])?
+        assert detect_path("a.x", user_only) == user_only.find("User")
+        let reg = load_registry(["one.json", "two.json"])?
+        assert reg.langs.len() == builtin_count() + 3
+        assert detect_path("a.x", reg) == reg.find("Two")
+        assert detect_path("a.o", reg) == reg.find("One")
+        assert detect_path("a.u", reg) == reg.find("User")
+        let swapped = load_registry(["two.json", "one.json"])?
+        assert detect_path("a.x", swapped) == swapped.find("One")
+    }
+}
+
+test "a bad language file stops blc with exit status 2" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.tasks.Tasks.Deterministic } {
+        std.sys.write_text("bad.json", "{\"languages\": {\"X\": {\"oops\": 1}}}")?
+        let args = Args { files: false, output: "table", sort: "name", exclude: [], hidden: false, no_ignore: false, languages: true, lang_file: ["bad.json"], paths: [] }
+        assert run(args)? == 2
+        assert std.sys.Stdio.CaptureControl.stderr_text()? == "blc: bad.json: line 1: expected a known field at \"oops\"\n"
+        assert std.sys.Stdio.CaptureControl.stdout_text()? == ""
+        let missing = Args { lang_file: ["absent.json"], ..args }
+        assert run(missing)? == 2
+    }
+}
+
 test "the language list names where a changed language came from" {
     let reg = loaded(r##"{"languages": {"Gleam": {"extensions": ["gleam"]}, "C": {"extensions": ["ccc"]}}}"##)
     let lines = render_languages(reg).lines()
-    assert lines.len() == 47
+    assert lines.len() == builtin_count() + 1
     assert lines[0] == "Blood"
     assert lines[1] == "C (test.json)"
-    assert lines[46] == "Gleam (test.json)"
+    assert lines[lines.len() - 1] == "Gleam (test.json)"
 }

@@ -1,7 +1,7 @@
 namespace blood_count
 
 priv struct Scan {
-    stack: Vec<str>
+    stack: Vec<u64>
     quote_end: str
     quote_escape: bool
     quote_multi: bool
@@ -70,16 +70,28 @@ priv fn longest_line_comment(src: [u8], at: u64, line: Vec<str>) -> u64 {
     best
 }
 
-priv fn match_block_start(src: [u8], at: u64, blocks: Vec<Block>) -> Option<Block> {
-    let best: Option<Block> = .None
+priv fn match_block_start(src: [u8], at: u64, blocks: Vec<Block>) -> Option<u64> {
+    let best: Option<u64> = .None
     let best_len = 0
-    for blk in blocks {
-        if starts_with_at(src, at, blk.start) && blk.start.len() > best_len {
-            best_len = blk.start.len()
-            best = .Some(blk.clone())
+    for j in 0..blocks.len() {
+        if starts_with_at(src, at, blocks[j].start) && blocks[j].start.len() > best_len {
+            best_len = blocks[j].start.len()
+            best = .Some(j)
         }
     }
     best
+}
+
+priv fn any_nesting(spec: Spec) -> bool {
+    if spec.nested {
+        return true
+    }
+    for blk in spec.blocks {
+        if blk.nested {
+            return true
+        }
+    }
+    false
 }
 
 priv fn match_quote(src: [u8], at: u64, quotes: Vec<Quote>) -> Option<Quote> {
@@ -243,6 +255,7 @@ pub fn count_bytes(src: [u8], spec: Spec) -> Stats {
         raw_end: "",
         in_raw: false,
     }
+    let nests = any_nesting(spec)
     let at = bom_skip(src)
     while at < src.len() {
         let start = at
@@ -286,18 +299,18 @@ pub fn count_bytes(src: [u8], spec: Spec) -> Stats {
                 has_code = true
             } else if scan.stack.len() > 0 {
                 let top = scan.stack[scan.stack.len() - 1]
-                if spec.nested {
-                    if match_block_start(src, i, spec.blocks) is .Some(blk) {
-                        if blk.nested && blk.end == top {
-                            scan.stack.push(blk.end)
-                            i += blk.start.len()
+                if nests {
+                    if match_block_start(src, i, spec.blocks) is .Some(j) {
+                        if j == top && (spec.nested || spec.blocks[j].nested) {
+                            scan.stack.push(j)
+                            i += spec.blocks[j].start.len()
                             continue
                         }
                     }
                 }
-                if starts_with_at(src, i, top) {
-                    i += top.len()
-                    let _ = scan.stack.pop() ?? ""
+                if starts_with_at(src, i, spec.blocks[top].end) {
+                    i += spec.blocks[top].end.len()
+                    let _ = scan.stack.pop() ?? 0
                 } else {
                     i += 1
                 }
@@ -337,9 +350,9 @@ pub fn count_bytes(src: [u8], spec: Spec) -> Stats {
                     has_code = true
                     continue
                 }
-                if match_block_start(src, i, spec.blocks) is .Some(blk) {
-                    scan.stack.push(blk.end)
-                    i += blk.start.len()
+                if match_block_start(src, i, spec.blocks) is .Some(j) {
+                    scan.stack.push(j)
+                    i += spec.blocks[j].start.len()
                     continue
                 }
                 let lc = longest_line_comment(src, i, spec.line)

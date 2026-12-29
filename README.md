@@ -81,7 +81,7 @@ Languages beyond the built-in ones come from JSON files. `blc` reads, in this or
 }
 ```
 
-The format is the one tokei uses in its [languages.json](https://github.com/XAMPPRocky/tokei/blob/master/languages.json), so an entry copied from there loads as it is.
+The format is the one tokei uses in its [languages.json](https://github.com/XAMPPRocky/tokei/blob/master/languages.json), so an entry copied from there loads as it is. The file must be plain JSON: no comments and no trailing commas.
 
 | Field | Meaning |
 | --- | --- |
@@ -97,20 +97,30 @@ The format is the one tokei uses in its [languages.json](https://github.com/XAMP
 | `verbatim_quotes` | Strings without escapes that span lines |
 | `blank` | `true` if every non-blank line is code |
 | `literate` | `true` if every non-blank line is a comment |
-| `rust_raw_strings`, `cpp_raw_strings`, `rust_char_literals` | `true` to recognize `r#"..."#`, `R"x(...)x"`, and `'a'` next to lifetimes |
+| `rust_raw_strings` | `true` to recognize `r#"..."#`. Not part of tokei's format |
+| `cpp_raw_strings` | `true` to recognize `R"x(...)x"`. Not part of tokei's format |
+| `rust_char_literals` | `true` to tell `'a'` from a lifetime. Not part of tokei's format |
 
-A language is known by its name. An entry named like a language `blc` already has changes that language:
+### Changing a language
 
+A language is known by its name, compared without regard to case. An entry named like a language `blc` already has changes that language, which keeps the spelling of its name:
+
+- Each syntax field in the entry replaces that field of the language. A field the entry leaves out, or gives as `null`, keeps its value.
+- The three string fields each replace their own kind: `quotes` every string that ends at the newline, `doc_quotes` and `verbatim_quotes` the strings that span lines with and without escapes.
 - Its extensions, filenames and shebang programs are added. The language keeps the ones it had.
-- If the entry has any syntax field, they replace the language's whole syntax. With none, the syntax stays.
 
-When two languages claim the same extension, filename or shebang program, the later one wins. The second entry above moves `.h` files from C Header to C++ Header.
+When two languages claim the same extension, filename or shebang program, the later one wins. The second entry above moves `.h` files from C Header to C++ Header and changes nothing else.
 
-`blc --languages` shows the file a language was added or changed by. A file that cannot be read or has a mistake in it, such as an unknown field, stops `blc` with exit status 2.
+tokei's whole file loads too, but it has an entry for 43 of the 46 built-in languages, and each one changes the built-in. That brings in entries this project chose not to copy, such as `//` comments in CSS, and moves `.bash` files from Shell to a separate BASH. Copy the entries you need instead.
 
-Three things differ from tokei:
+### Mistakes
+
+`blc --languages` shows the file a language was added or changed by. A file stops `blc` with exit status 2 if it cannot be read or has a mistake in it: an unknown field, a key that appears twice, an empty marker, or a new language with nothing to detect it by.
+
+### Differences from tokei
 
 - `quotes` strings end at the newline, as in the counting rules above. Use `doc_quotes` for strings that span lines.
+- A nested comment nests only inside its own pair. With `/* */` plain and `/+ +/` nested, a `/+` inside `/* */` is text. tokei nests it.
 - A `shebangs` line matches by its program name, so `#!/bin/awk -f` also matches `/usr/bin/awk`.
 - `important_syntax`, `kind`, `mime` and `path_suffixes` are read and ignored.
 
