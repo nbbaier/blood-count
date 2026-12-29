@@ -1,0 +1,393 @@
+namespace blood_count
+
+priv struct Scan {
+    stack: Vec<str>
+    quote_end: str
+    quote_escape: bool
+    quote_multi: bool
+    in_quote: bool
+    raw_end: str
+    in_raw: bool
+}
+
+priv fn is_space(c: u8) -> bool {
+    c == ' ' || c == '\t' || c == '\r' || c == 11 || c == 12
+}
+
+priv fn ident_byte(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+}
+
+priv fn starts_with_at(src: [u8], at: u64, lit: str) -> bool {
+    let n = lit.len()
+    if n == 0 || at + n > src.len() {
+        return false
+    }
+    let b: [u8] = lit
+    loop (i: u64 = 0) {
+        if i >= n {
+            break true
+        }
+        if src[at + i] != b[i] {
+            break false
+        }
+        continue(i + 1)
+    }
+}
+
+priv fn line_blank(src: [u8], start: u64, end: u64) -> bool {
+    loop (i: u64 = start) {
+        if i >= end {
+            break true
+        }
+        if !is_space(src[i]) {
+            break false
+        }
+        continue(i + 1)
+    }
+}
+
+priv fn trim_cr(src: [u8], start: u64, end: u64) -> u64 {
+    if end > start && src[end - 1] == '\r' { end - 1 } else { end }
+}
+
+priv fn bom_skip(src: [u8]) -> u64 {
+    if src.len() >= 3 && src[0] == 239 && src[1] == 187 && src[2] == 191 { 3 } else { 0 }
+}
+
+pub fn looks_binary(src: [u8]) -> bool {
+    let n = if src.len() < 8192 { src.len() } else { 8192 }
+    std.bytes.find_byte(src, 0, n, 0) < n
+}
+
+priv fn longest_line_comment(src: [u8], at: u64, line: Vec<str>) -> u64 {
+    let best = 0
+    for lit in line {
+        if starts_with_at(src, at, lit) && lit.len() > best {
+            best = lit.len()
+        }
+    }
+    best
+}
+
+priv fn match_block_start(src: [u8], at: u64, blocks: Vec<Block>) -> Option<Block> {
+    let best: Option<Block> = .None
+    let best_len = 0
+    for blk in blocks {
+        if starts_with_at(src, at, blk.start) && blk.start.len() > best_len {
+            best_len = blk.start.len()
+            best = .Some(blk.clone())
+        }
+    }
+    best
+}
+
+priv fn match_quote(src: [u8], at: u64, quotes: Vec<Quote>) -> Option<Quote> {
+    let best: Option<Quote> = .None
+    let best_len = 0
+    for qt in quotes {
+        if starts_with_at(src, at, qt.start) && qt.start.len() > best_len {
+            best_len = qt.start.len()
+            best = .Some(qt.clone())
+        }
+    }
+    best
+}
+
+priv fn rust_raw_open(src: [u8], at: u64) -> Option<(u64, str)> {
+    if at > 0 && ident_byte(src[at - 1]) {
+        return .None
+    }
+    if at >= src.len() || src[at] != 'r' {
+        return .None
+    }
+    let i = at + 1
+    let hashes: u64 = 0
+    while i < src.len() && src[i] == '#' {
+        hashes += 1
+        i += 1
+    }
+    if i >= src.len() || src[i] != '"' {
+        return .None
+    }
+    let end = "\""
+    loop (h: u64 = 0) {
+        if h >= hashes {
+            break
+        }
+        end.push_byte('#')
+        continue(h + 1)
+    }
+    .Some((i + 1 - at, end))
+}
+
+priv fn cpp_raw_open(src: [u8], at: u64) -> Option<(u64, str)> {
+    if at > 0 && ident_byte(src[at - 1]) {
+        return .None
+    }
+    if !starts_with_at(src, at, "R\"") {
+        return .None
+    }
+    let i = at + 2
+    let delim = std.bytes.Bytes.new()
+    while i < src.len() && src[i] != '(' && src[i] != '\n' && delim.len() < 16 {
+        delim.push_byte(src[i])
+        i += 1
+    }
+    if i >= src.len() || src[i] != '(' {
+        return .None
+    }
+    let end = ")"
+    let text = delim.to_str() ?? ""
+    end.push(text)
+    end.push_byte('"')
+    .Some((i + 1 - at, end))
+}
+
+priv fn rust_char_len(src: [u8], at: u64) -> u64 {
+    if at >= src.len() || src[at] != '\'' {
+        return 0
+    }
+    if at + 1 >= src.len() {
+        return 0
+    }
+    if src[at + 1] == '\\' {
+        let i = at + 2
+        while i < src.len() && src[i] != '\'' && src[i] != '\n' {
+            i += 1
+        }
+        if i < src.len() && src[i] == '\'' { i + 1 - at } else { 0 }
+    } else if at + 2 < src.len() && src[at + 2] == '\'' {
+        3
+    } else {
+        0
+    }
+}
+
+priv fn escaped_newline(src: [u8], start: u64, end: u64) -> bool {
+    let i = end
+    let slashes: u64 = 0
+    while i > start && src[i - 1] == '\\' {
+        slashes += 1
+        i -= 1
+    }
+    slashes % 2 == 1
+}
+
+priv fn starts_line_comment(src: [u8], start: u64, end: u64, line: Vec<str>) -> bool {
+    let i = start
+    while i < end && is_space(src[i]) {
+        i += 1
+    }
+    longest_line_comment(src, i, line) > 0
+}
+
+priv fn line_has_special(src: [u8], start: u64, end: u64, spec: Spec) -> bool {
+    let i = start
+    while i < end {
+        let c = src[i]
+        let hit = false
+        for qt in spec.quotes {
+            if qt.start.len() > 0 && c == qt.start.byte(0) {
+                hit = true
+            }
+        }
+        for blk in spec.blocks {
+            if blk.start.len() > 0 && c == blk.start.byte(0) {
+                hit = true
+            }
+        }
+        for lit in spec.line {
+            if lit.len() > 0 && c == lit.byte(0) {
+                hit = true
+            }
+        }
+        if spec.rust_raw && c == 'r' {
+            hit = true
+        }
+        if spec.cpp_raw && c == 'R' {
+            hit = true
+        }
+        if spec.rust_char && c == '\'' {
+            hit = true
+        }
+        if hit {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+priv fn count_plain_line(src: [u8], start: u64, end: u64, spec: Spec) -> Stats {
+    if line_blank(src, start, end) {
+        Stats { blanks: 1 }
+    } else if spec.literate {
+        Stats { comments: 1 }
+    } else {
+        Stats { code: 1 }
+    }
+}
+
+pub fn count_bytes(src: [u8], spec: Spec) -> Stats {
+    if spec.blank_only || spec.literate {
+        return count_simple(src, spec)
+    }
+    let stats = Stats {}
+    let scan = Scan {
+        stack: [],
+        quote_end: "",
+        quote_escape: false,
+        quote_multi: false,
+        in_quote: false,
+        raw_end: "",
+        in_raw: false,
+    }
+    let at = bom_skip(src)
+    while at < src.len() {
+        let start = at
+        let nl = std.bytes.find_byte(src, at, src.len(), '\n')
+        let end = trim_cr(src, start, nl)
+        at = if nl < src.len() { nl + 1 } else { src.len() }
+        let started_comment = scan.stack.len() > 0
+        let started_string = scan.in_quote || scan.in_raw
+        if !started_comment && !started_string && !line_has_special(src, start, end, spec) {
+            if line_blank(src, start, end) {
+                stats.blanks += 1
+            } else if starts_line_comment(src, start, end, spec.line) {
+                stats.comments += 1
+            } else {
+                stats.code += 1
+            }
+            continue
+        }
+        let has_code = false
+        let i = start
+        while i < end {
+            if scan.in_raw {
+                if starts_with_at(src, i, scan.raw_end) {
+                    i += scan.raw_end.len()
+                    scan.in_raw = false
+                    scan.raw_end = ""
+                } else {
+                    i += 1
+                }
+                has_code = true
+            } else if scan.in_quote {
+                if scan.quote_escape && src[i] == '\\' && i + 1 < end {
+                    i += 2
+                } else if starts_with_at(src, i, scan.quote_end) {
+                    i += scan.quote_end.len()
+                    scan.in_quote = false
+                    scan.quote_end = ""
+                } else {
+                    i += 1
+                }
+                has_code = true
+            } else if scan.stack.len() > 0 {
+                let top = scan.stack[scan.stack.len() - 1]
+                if spec.nested {
+                    if match_block_start(src, i, spec.blocks) is .Some(blk) {
+                        if blk.end == top {
+                            scan.stack.push(blk.end)
+                            i += blk.start.len()
+                            continue
+                        }
+                    }
+                }
+                if starts_with_at(src, i, top) {
+                    i += top.len()
+                    let _ = scan.stack.pop() ?? ""
+                } else {
+                    i += 1
+                }
+            } else {
+                if spec.rust_raw {
+                    if rust_raw_open(src, i) is .Some(raw) {
+                        scan.in_raw = true
+                        scan.raw_end = raw.1
+                        i += raw.0
+                        has_code = true
+                        continue
+                    }
+                }
+                if spec.cpp_raw {
+                    if cpp_raw_open(src, i) is .Some(raw) {
+                        scan.in_raw = true
+                        scan.raw_end = raw.1
+                        i += raw.0
+                        has_code = true
+                        continue
+                    }
+                }
+                if spec.rust_char {
+                    let cl = rust_char_len(src, i)
+                    if cl > 0 {
+                        i += cl
+                        has_code = true
+                        continue
+                    }
+                }
+                if match_quote(src, i, spec.quotes) is .Some(qt) {
+                    scan.in_quote = true
+                    scan.quote_end = qt.end
+                    scan.quote_escape = qt.escape
+                    scan.quote_multi = qt.multiline
+                    i += qt.start.len()
+                    has_code = true
+                    continue
+                }
+                if match_block_start(src, i, spec.blocks) is .Some(blk) {
+                    scan.stack.push(blk.end)
+                    i += blk.start.len()
+                    continue
+                }
+                let lc = longest_line_comment(src, i, spec.line)
+                if lc > 0 {
+                    break
+                }
+                if !is_space(src[i]) {
+                    has_code = true
+                }
+                i += 1
+            }
+        }
+        if scan.in_quote && !scan.quote_multi && !escaped_newline(src, start, end) {
+            scan.in_quote = false
+            scan.quote_end = ""
+        }
+        if started_string {
+            stats.code += 1
+        } else if started_comment {
+            if has_code {
+                stats.code += 1
+            } else {
+                stats.comments += 1
+            }
+        } else if line_blank(src, start, end) {
+            stats.blanks += 1
+        } else if has_code {
+            stats.code += 1
+        } else {
+            stats.comments += 1
+        }
+    }
+    stats
+}
+
+priv fn count_simple(src: [u8], spec: Spec) -> Stats {
+    let stats = Stats {}
+    let at = bom_skip(src)
+    if src.len() == 0 {
+        return stats
+    }
+    while at < src.len() {
+        let start = at
+        let nl = std.bytes.find_byte(src, at, src.len(), '\n')
+        let end = trim_cr(src, start, nl)
+        at = if nl < src.len() { nl + 1 } else { src.len() }
+        let one = count_plain_line(src, start, end, spec)
+        stats = stats.add(one)
+    }
+    stats
+}

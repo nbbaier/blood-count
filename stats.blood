@@ -1,0 +1,43 @@
+namespace blood_count
+
+@derive(Copy, Eq, Default, std.Json)
+pub struct Stats {
+    pub blanks: u64 = 0
+    pub code: u64 = 0
+    pub comments: u64 = 0
+}
+
+pub fn Stats.lines(s: Stats) -> u64 {
+    s.blanks + s.code + s.comments
+}
+
+pub fn Stats.add(s: Stats, other: Stats) -> Stats {
+    Stats {
+        blanks: s.blanks + other.blanks,
+        code: s.code + other.code,
+        comments: s.comments + other.comments,
+    }
+}
+
+@derive(std.Json)
+pub struct FileReport {
+    pub name: str
+    pub stats: Stats
+}
+
+@derive(std.Json)
+pub struct LangReport {
+    pub name: str
+    pub files: u64
+    pub stats: Stats
+    pub reports: Vec<FileReport>
+    pub inaccurate: bool
+}
+
+@derive(std.Json)
+pub struct Summary {
+    pub languages: Vec<LangReport>
+    pub total_files: u64
+    pub total: Stats
+    pub inaccurate: bool
+}

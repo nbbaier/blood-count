@@ -1,0 +1,147 @@
+namespace blood_count
+
+fn stats_of(src: str, id: LangId) -> Stats {
+    count_bytes(src, id.spec())
+}
+
+test "c classifies code comments and blanks" {
+    let s = stats_of("int x = 1;\n\n// hi\n/* a\n b */\nint y = 2; // t\n", .C)
+    assert s.code == 2
+    assert s.comments == 3
+    assert s.blanks == 1
+}
+
+test "c char literal does not open a string" {
+    let s = stats_of("char c = '\"';\n// still comment\nint x = 1;\n", .C)
+    assert s.code == 2
+    assert s.comments == 1
+}
+
+test "unterminated string ends at newline" {
+    let s = stats_of("char *s = \"abc\n// comment\nint x = 1;\n", .C)
+    assert s.code == 2
+    assert s.comments == 1
+}
+
+test "c strings end at newline so a following blank stays blank" {
+    let s = stats_of("x = \"a\n\nb\"\n// c\n", .C)
+    assert s.code == 2
+    assert s.blanks == 1
+    assert s.comments == 1
+}
+
+test "python triple quotes keep blank lines as code" {
+    let s = stats_of("x = \"\"\"a\n\nb\"\"\"\n# c\n", .Python)
+    assert s.code == 3
+    assert s.comments == 1
+}
+
+test "code after closing block comment is code" {
+    let s = stats_of("/* a\n*/ int x = 1;\n", .C)
+    assert s.code == 1
+    assert s.comments == 1
+}
+
+test "c block comments do not nest" {
+    let s = stats_of("/* outer /* inner */ still */\nint x = 1;\n", .C)
+    assert s.code == 2
+    assert s.comments == 0
+}
+
+test "rust nested comments and raw strings" {
+    let nested = stats_of("/* outer /* inner */ still */\nfn x() {}\n", .Rust)
+    assert nested.comments == 1
+    assert nested.code == 1
+    let raw = stats_of("let s = r#\"\n// not a comment\n\"#;\n", .Rust)
+    assert raw.code == 3
+    assert raw.comments == 0
+}
+
+test "rust lifetime is not a char literal" {
+    let s = stats_of("fn f<'a>(x: &'a str) {}\n// c\n", .Rust)
+    assert s.code == 1
+    assert s.comments == 1
+}
+
+test "go raw strings hide comments" {
+    let s = stats_of("var s = `\n// in raw\n`\n", .Go)
+    assert s.code == 3
+    assert s.comments == 0
+}
+
+test "python hash comments and docstrings as code" {
+    let s = stats_of("# c\n\ndef f():\n    \"\"\"doc\n\n    \"\"\"\n    return 1\n", .Python)
+    assert s.comments == 1
+    assert s.blanks == 1
+    assert s.code == 5
+}
+
+test "json nonblank lines are code" {
+    let s = stats_of("{\n  \"a\": 1\n}\n", .Json)
+    assert s.code == 3
+    assert s.comments == 0
+    assert s.blanks == 0
+}
+
+test "markdown nonblank lines are comments" {
+    let s = stats_of("hello\n\nworld\n", .Markdown)
+    assert s.comments == 2
+    assert s.blanks == 1
+    assert s.code == 0
+}
+
+test "detects extensions filenames and shebangs" {
+    let tabs = tables()
+    assert detect_path("src/main.rs", tabs) is .Some(.Rust)
+    assert detect_path("Makefile", tabs) is .Some(.Make)
+    assert detect_path("include/foo.h", tabs) is .Some(.CHeader)
+    assert detect_shebang("#!/usr/bin/env python3\nprint(1)\n") is .Some(.Python)
+    assert detect_shebang("#!/bin/bash\necho hi\n") is .Some(.Shell)
+}
+
+test "binary files are detected by nul" {
+    assert looks_binary(b"abc\x00def")
+    assert !looks_binary("hello\n")
+}
+
+test "crlf bom and missing final newline" {
+    let crlf = stats_of("int x = 1;\r\n// c\r\n\r\n", .C)
+    assert crlf.code == 1
+    assert crlf.comments == 1
+    assert crlf.blanks == 1
+    let bom_bytes = std.bytes.Bytes.new()
+    bom_bytes.push_byte(239)
+    bom_bytes.push_byte(187)
+    bom_bytes.push_byte(191)
+    bom_bytes.push_str("int x = 1;\n")
+    let bom = count_bytes(bom_bytes, LangId.C.spec())
+    assert bom.code == 1
+    let last = stats_of("int x = 1;", .C)
+    assert last.code == 1
+    assert last.lines() == 1
+}
+
+test "comment markers inside strings stay code" {
+    let s = stats_of("char *s = \"// not a comment\";\n/* real */\n", .C)
+    assert s.code == 1
+    assert s.comments == 1
+}
+
+test "escaped quotes do not end strings" {
+    let s = stats_of("char *s = \"a\\\"// still string\";\n// c\n", .C)
+    assert s.code == 1
+    assert s.comments == 1
+}
+
+test "blank line inside block comment is a comment" {
+    let s = stats_of("/* a\n\nb */\nint x = 1;\n", .C)
+    assert s.comments == 3
+    assert s.blanks == 0
+    assert s.code == 1
+}
+
+test "blood triple quotes and comments" {
+    let s = stats_of("let s = \"\"\"\n// not a comment\n\"\"\"\n// c\n", .Blood)
+    assert s.code == 3
+    assert s.comments == 1
+}
