@@ -1,8 +1,6 @@
 namespace blood_count
 
-priv fn pad_left_u64(n: u64, width: u64) -> str {
-    let s = ""
-    s.push_u64(n)
+priv fn pad_left(s: str, width: u64) -> str {
     let out = ""
     out.push_pad_start(s, width, std.text.Char(32))
     out
@@ -14,26 +12,94 @@ priv fn pad_right(s: str, width: u64) -> str {
     out
 }
 
-priv fn rule() -> str {
-    "--------------------------------------------------------------------------------\n"
+priv fn pad_left_u64(n: u64, width: u64) -> str {
+    let s = ""
+    s.push_u64(n)
+    pad_left(s, width)
 }
 
-priv fn header_row() -> str {
-    "${pad_right("Language", 20)} ${pad_left_u64_header("Files", 10)} ${pad_left_u64_header("Lines", 12)} ${pad_left_u64_header("Code", 12)} ${pad_left_u64_header("Comments", 12)} ${pad_left_u64_header("Blanks", 12)}\n"
-}
-
-priv fn pad_left_u64_header(s: str, width: u64) -> str {
+priv fn repeat_char(ch: str, n: u64) -> str {
     let out = ""
-    out.push_pad_start(s, width, std.text.Char(32))
+    loop (i: u64 = 0) {
+        if i >= n {
+            break
+        }
+        out.push(ch)
+        continue(i + 1)
+    }
     out
 }
 
-priv fn lang_row(name: str, files: u64, stats: Stats) -> str {
-    "${pad_right(name, 20)} ${pad_left_u64(files, 10)} ${pad_left_u64(stats.lines(), 12)} ${pad_left_u64(stats.code, 12)} ${pad_left_u64(stats.comments, 12)} ${pad_left_u64(stats.blanks, 12)}\n"
+priv fn rule() -> str {
+    "${repeat_char("━", 81)}\n"
+}
+
+priv fn esc() -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(27)
+    b.to_str() ?? ""
+}
+
+priv fn paint(code: str, text: str, on: bool) -> str {
+    if on { "${esc()}[${code}m${text}${esc()}[0m" } else { text.clone() }
+}
+
+priv fn header_row(color: bool) -> str {
+    let lang = paint("1;34", pad_right("Language", 12), color)
+    let files = paint("1;34", pad_left("Files", 15), color)
+    let lines = paint("1;34", pad_left("Lines", 13), color)
+    let code = paint("1;34", pad_left("Code", 13), color)
+    let comments = paint("1;34", pad_left("Comments", 13), color)
+    let blanks = paint("1;34", pad_left("Blanks", 13), color)
+    " $lang$files$lines$code$comments$blanks\n"
+}
+
+priv fn lang_row(name: str, files: u64, stats: Stats, color: bool, total: bool) -> str {
+    let label = paint("1;35", pad_right(name, 12), color)
+    let num_code = if total { "34" } else { "" }
+    let files_s = pad_left_u64(files, 15)
+    let lines_s = pad_left_u64(stats.lines(), 13)
+    let code_s = pad_left_u64(stats.code, 13)
+    let comments_s = pad_left_u64(stats.comments, 13)
+    let blanks_s = pad_left_u64(stats.blanks, 13)
+    if total {
+        " ${label}${paint(num_code, files_s, color)}${paint(num_code, lines_s, color)}${paint(num_code, code_s, color)}${paint(num_code, comments_s, color)}${paint(num_code, blanks_s, color)}\n"
+    } else {
+        " ${label}${files_s}${lines_s}${code_s}${comments_s}${blanks_s}\n"
+    }
+}
+
+priv fn file_label(path: str) -> str {
+    let label = "|$path"
+    if label.len() <= 27 {
+        return pad_right(label, 27)
+    }
+    let b: [u8] = path
+    let keep = 26
+    let start = if path.len() > keep { path.len() - keep } else { 0 }
+    let tail = std.text.from_utf8_slice(b[start..path.len()]) ?? path
+    pad_right("|$tail", 27)
 }
 
 priv fn file_row(name: str, stats: Stats) -> str {
-    "  ${pad_right(name, 56)} ${pad_left_u64(stats.lines(), 12)} ${pad_left_u64(stats.code, 12)} ${pad_left_u64(stats.comments, 12)} ${pad_left_u64(stats.blanks, 12)}\n"
+    " ${file_label(name)}${pad_left_u64(stats.lines(), 13)}${pad_left_u64(stats.code, 13)}${pad_left_u64(stats.comments, 13)}${pad_left_u64(stats.blanks, 13)}\n"
+}
+
+pub fn want_color() -> bool needs { std.sys.Env, std.sys.Stdio } {
+    if std.sys.Env.var_non_empty("NO_COLOR") is .Some(_) {
+        return false
+    }
+    if std.sys.Env.var_non_empty("CLICOLOR_FORCE") is .Some(v) {
+        if v != "0" {
+            return true
+        }
+    }
+    if std.sys.Env.var_non_empty("FORCE_COLOR") is .Some(v) {
+        if v != "0" {
+            return true
+        }
+    }
+    std.sys.Stdio.is_tty(1)
 }
 
 pub fn sort_reports(mut langs: Vec<LangReport>, key: str) {
@@ -89,21 +155,29 @@ pub fn summarize(counted: Vec<Counted>, files_view: bool, sort_key: str) -> Summ
     Summary { languages: langs, total_files, total, inaccurate }
 }
 
-pub fn render_table(sum: Summary, files_view: bool) -> str {
+@derive(Copy, Eq)
+pub struct TableOpts {
+    pub files: bool
+    pub color: bool
+}
+
+pub fn render_table(sum: Summary, opts: TableOpts) -> str {
     let out = ""
     out.push(rule())
-    out.push(header_row())
+    out.push(header_row(opts.color))
     out.push(rule())
     for lang in sum.languages {
-        out.push(lang_row(lang.name, lang.files, lang.stats))
-        if files_view {
+        out.push(lang_row(lang.name, lang.files, lang.stats, opts.color, false))
+        if opts.files {
+            out.push(paint("2", repeat_char("─", 81), opts.color))
+            out.push("\n")
             for r in lang.reports {
                 out.push(file_row(r.name, r.stats))
             }
         }
     }
     out.push(rule())
-    out.push(lang_row("Total", sum.total_files, sum.total))
+    out.push(lang_row("Total", sum.total_files, sum.total, opts.color, true))
     out.push(rule())
     out
 }

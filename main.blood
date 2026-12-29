@@ -38,7 +38,7 @@ pub fn run(args: Args) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std
     }
     let counted = count_jobs(jobs, tabs)
     let sum = summarize(counted, args.files, args.sort)
-    let text = if args.output == "json" { render_json(sum) } else { render_table(sum, args.files) }
+    let text = if args.output == "json" { render_json(sum) } else { render_table(sum, TableOpts { files: args.files, color: want_color() }) }
     std.sys.Stdio.write_out(text)?
     0
 }

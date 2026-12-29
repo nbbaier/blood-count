@@ -145,3 +145,18 @@ test "blood triple quotes and comments" {
     assert s.code == 3
     assert s.comments == 1
 }
+
+test "table layout matches tokei columns" {
+    let sum = Summary {
+        languages: [LangReport { name: "Markdown", files: 6, stats: Stats { blanks: 118, code: 0, comments: 358 }, reports: [], inaccurate: false }],
+        total_files: 6,
+        total: Stats { blanks: 118, code: 0, comments: 358 },
+        inaccurate: false,
+    }
+    let text = render_table(sum, TableOpts { files: false, color: false })
+    let lines = text.lines()
+    assert lines.len() == 7
+    assert lines[1] == " Language              Files        Lines         Code     Comments       Blanks"
+    assert lines[3] == " Markdown                  6          476            0          358          118"
+    assert lines[5] == " Total                     6          476            0          358          118"
+}
