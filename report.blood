@@ -1,0 +1,122 @@
+namespace blood_count
+
+priv fn pad_left_u64(n: u64, width: u64) -> str {
+    let s = ""
+    s.push_u64(n)
+    let out = ""
+    out.push_pad_start(s, width, std.text.Char(32))
+    out
+}
+
+priv fn pad_right(s: str, width: u64) -> str {
+    let out = ""
+    out.push_pad_end(s, width, std.text.Char(32))
+    out
+}
+
+priv fn rule() -> str {
+    "--------------------------------------------------------------------------------\n"
+}
+
+priv fn header_row() -> str {
+    "${pad_right("Language", 20)} ${pad_left_u64_header("Files", 10)} ${pad_left_u64_header("Lines", 12)} ${pad_left_u64_header("Code", 12)} ${pad_left_u64_header("Comments", 12)} ${pad_left_u64_header("Blanks", 12)}\n"
+}
+
+priv fn pad_left_u64_header(s: str, width: u64) -> str {
+    let out = ""
+    out.push_pad_start(s, width, std.text.Char(32))
+    out
+}
+
+priv fn lang_row(name: str, files: u64, stats: Stats) -> str {
+    "${pad_right(name, 20)} ${pad_left_u64(files, 10)} ${pad_left_u64(stats.lines(), 12)} ${pad_left_u64(stats.code, 12)} ${pad_left_u64(stats.comments, 12)} ${pad_left_u64(stats.blanks, 12)}\n"
+}
+
+priv fn file_row(name: str, stats: Stats) -> str {
+    "  ${pad_right(name, 56)} ${pad_left_u64(stats.lines(), 12)} ${pad_left_u64(stats.code, 12)} ${pad_left_u64(stats.comments, 12)} ${pad_left_u64(stats.blanks, 12)}\n"
+}
+
+pub fn sort_reports(mut langs: Vec<LangReport>, key: str) {
+    if key == "files" {
+        langs.sort_by { a, b => b.files.cmp(a.files) }
+    } else if key == "lines" {
+        langs.sort_by { a, b => b.stats.lines().cmp(a.stats.lines()) }
+    } else if key == "blanks" {
+        langs.sort_by { a, b => b.stats.blanks.cmp(a.stats.blanks) }
+    } else if key == "comments" {
+        langs.sort_by { a, b => b.stats.comments.cmp(a.stats.comments) }
+    } else if key == "code" {
+        langs.sort_by { a, b => b.stats.code.cmp(a.stats.code) }
+    } else {
+        langs.sort_by { a, b => a.name.cmp(b.name) }
+    }
+}
+
+pub fn summarize(counted: Vec<Counted>, files_view: bool, sort_key: str) -> Summary {
+    let by: Map<str, LangReport> = Map.new()
+    let inaccurate = false
+    for c in counted {
+        if c.skipped {
+            if c.inaccurate {
+                inaccurate = true
+            }
+            continue
+        }
+        let name = c.lang.name()
+        let row = by.lookup(name) ?? LangReport { name: name.clone(), files: 0, stats: Stats {}, reports: [], inaccurate: false }
+        row.files += 1
+        row.stats = row.stats.add(c.stats)
+        if c.inaccurate {
+            row.inaccurate = true
+            inaccurate = true
+        }
+        if files_view {
+            row.reports.push(FileReport { name: c.path.clone(), stats: c.stats })
+        }
+        by.insert(name, row)
+    }
+    let langs: Vec<LangReport> = []
+    for name in by.keys_view() {
+        langs.push(by.get(name) ?? LangReport { name: name.clone(), files: 0, stats: Stats {}, reports: [], inaccurate: false })
+    }
+    sort_reports(mut langs, sort_key)
+    let total = Stats {}
+    let total_files = 0
+    for lang in langs {
+        total = total.add(lang.stats)
+        total_files += lang.files
+    }
+    Summary { languages: langs, total_files, total, inaccurate }
+}
+
+pub fn render_table(sum: Summary, files_view: bool) -> str {
+    let out = ""
+    out.push(rule())
+    out.push(header_row())
+    out.push(rule())
+    for lang in sum.languages {
+        out.push(lang_row(lang.name, lang.files, lang.stats))
+        if files_view {
+            for r in lang.reports {
+                out.push(file_row(r.name, r.stats))
+            }
+        }
+    }
+    out.push(rule())
+    out.push(lang_row("Total", sum.total_files, sum.total))
+    out.push(rule())
+    out
+}
+
+pub fn render_json(sum: Summary) -> str {
+    std.json.encode(sum)
+}
+
+pub fn render_languages() -> str {
+    let out = ""
+    for id in all_langs() {
+        out.push(id.name())
+        out.push_byte('\n')
+    }
+    out
+}

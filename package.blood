@@ -2,4 +2,5 @@ Package {
     name: "blood_count"
     version: "0.1.0"
     entry: "blood_count.main"
+    deps: [Dep { name: "walk", source: .Blood, caps: [.Env, .Fs], allow_ffi: true }]
 }

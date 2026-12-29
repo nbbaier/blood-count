@@ -1,1 +1,55 @@
-A lines of code counter written in blood
+# blood-count
+
+A fast lines-of-code counter written in Blood, modeled on [tokei](https://github.com/XAMPPRocky/tokei).
+
+It walks a tree, detects languages, and classifies each physical line as code, comment, or blank.
+
+## Build
+
+<!-- build command matching package.blood entry blood_count.main -->
+
+```sh
+blood build -o ./blood_count
+```
+
+## Usage
+
+<!-- CLI flags from the Args command in main.blood -->
+
+```sh
+./blood_count
+./blood_count src --files
+./blood_count -o json -s code
+./blood_count --languages
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `-f`, `--files` | Print per-file statistics |
+| `-o`, `--output` | `table` (default) or `json` |
+| `-s`, `--sort` | `name` (default), `files`, `lines`, `blanks`, `code`, `comments` |
+| `-e`, `--exclude` | Ignore paths matching a glob |
+| `--hidden` | Count hidden files and directories |
+| `--no-ignore` | Do not respect ignore files |
+| `-l`, `--languages` | Print supported languages |
+
+By default the walker skips hidden files, follows `.gitignore` inside a git repository, and reads `.ignore`. Files with a NUL byte in the first 8 KiB are skipped.
+
+## Counting rules
+
+- A line with any code is counted as code, even if it also has a comment.
+- Blank lines inside block comments count as comments.
+- Blank lines inside multiline strings count as code.
+- Single-line strings and C char literals end at newline, so a stray quote does not swallow later comments.
+- Nested block comments are recognized for languages that allow them, including Rust.
+- Raw strings are recognized for Rust, Blood, Go, and C++.
+- Explicit file arguments are counted even when the file is hidden or ignored.
+- CRLF, a UTF-8 BOM, and a final line without a newline are handled.
+
+## Languages
+
+<!-- language display names from LangId.name in lang.blood -->
+
+Blood, C, C Header, C++, C++ Header, C#, Objective-C, Rust, Go, Python, JavaScript, TypeScript, Java, Kotlin, Swift, Ruby, PHP, Shell, HTML, CSS, JSON, YAML, TOML, Markdown, XML, SQL, Makefile, Dockerfile, CMake, Lua, Perl, Haskell, Scala, Dart, Zig, Elixir, R, Julia, Vim script, Protobuf, Nix, PowerShell, Lisp, Clojure, OCaml, Vue.
+
+Unknown extensions are skipped. Extensionless files are identified by filename, then shebang.

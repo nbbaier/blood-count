@@ -1,0 +1,87 @@
+namespace blood_count
+
+@derive(Copy, Eq)
+pub struct WalkOpts {
+    pub hidden: bool
+    pub no_ignore: bool
+}
+
+pub struct Job {
+    pub path: str
+}
+
+pub struct Counted {
+    pub path: str
+    pub lang: LangId
+    pub stats: Stats
+    pub inaccurate: bool
+    pub skipped: bool
+}
+
+priv fn parse_excludes(pats: Vec<str>) -> Vec<walk.Glob> {
+    let out = Vec.with_capacity(pats.len())
+    for p in pats {
+        out.push(walk.Glob.parse(p))
+    }
+    out
+}
+
+priv fn push_file(mut files: Vec<str>, path: str) {
+    files.push(path.clone())
+}
+
+pub fn collect_files(roots: Vec<str>, opts: WalkOpts, excludes: Vec<str>) -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
+    let paths: Vec<str> = if roots.is_empty() { ["."] } else { roots }
+    let wopts = walk.Options.from_strs(paths)
+    wopts.hidden = opts.hidden
+    wopts.no_ignore = opts.no_ignore
+    wopts.sorted = false
+    wopts.excludes = parse_excludes(excludes)
+    wopts.global_ignore = walk.resolve_global_ignore_env()
+    let files: Vec<str> = []
+    for root in paths {
+        let st = try { walk.root_stat(root)? } catch { std.sys.IoError { .. } => { continue } }
+        if st.kind is .File {
+            push_file(mut files, root)
+        }
+    }
+    let w = walk.Walk.new(move wopts)
+    while walk.Walk.next(mut w) is .Some(ent) {
+        if ent.kind is .File {
+            let path = ent.path.to_str() ?? ent.path.display_safe()
+            let skip = false
+            for root in paths {
+                if path == root {
+                    skip = true
+                }
+            }
+            if !skip {
+                push_file(mut files, path)
+            }
+        }
+    }
+    files
+}
+
+pub fn count_job(job: Job, tabs: Tables) -> Counted needs { std.sys.Fs } {
+    let data = try { std.sys.Fs.read(job.path)? } catch {
+        std.sys.IoError { .. } => {
+            return Counted { path: job.path.clone(), lang: .Json, stats: Stats {}, inaccurate: true, skipped: true }
+        }
+    }
+    if looks_binary(data) {
+        return Counted { path: job.path.clone(), lang: .Json, stats: Stats {}, inaccurate: false, skipped: true }
+    }
+    let lang = detect(job.path, data, tabs)
+    if lang is .None {
+        return Counted { path: job.path.clone(), lang: .Json, stats: Stats {}, inaccurate: false, skipped: true }
+    }
+    if lang is .Some(id) {
+        return Counted { path: job.path.clone(), lang: id, stats: count_bytes(data, id.spec()), inaccurate: false, skipped: false }
+    }
+    Counted { path: job.path.clone(), lang: .Json, stats: Stats {}, inaccurate: false, skipped: true }
+}
+
+pub fn count_jobs(jobs: Vec<Job>, tabs: Tables) -> Vec<Counted> needs { std.sys.Fs, std.tasks.Tasks } {
+    std.tasks.par_map(jobs, { job => count_job(job, tabs) })
+}
